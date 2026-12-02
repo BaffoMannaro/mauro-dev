@@ -66,6 +66,7 @@ import { fmtMinuti, parseOre } from '@/lib/canone-calcolo';
 import { notificaStima } from '@/lib/canone-email';
 import { ISTRUZIONI_SCACCHI, registraScacchi } from './scacchi';
 import { ISTRUZIONI_CONOSCENZA, registraConoscenza } from './conoscenza';
+import { ISTRUZIONI_GUARDIA, registraGuardia } from './guardia';
 
 export const ISTRUZIONI = `Gestionale di Mauro Altamura (Mauro Dev, sviluppatore web in regime forfettario).
 
@@ -88,6 +89,8 @@ CANONE ORE: alcuni clienti hanno un canone mensile (leggi_canone, imposta_canone
 Importi in euro, date YYYY-MM-DD. Rispondi in italiano. Il PDF delle fatture si scarica dal link restituito (valido 24 ore).
 
 ${ISTRUZIONI_CONOSCENZA}
+
+${ISTRUZIONI_GUARDIA}
 
 ${ISTRUZIONI_SCACCHI}`;
 
@@ -1309,6 +1312,7 @@ export function registraStrumenti(server: McpServer) {
 
   // ── Conoscenza ──
   registraConoscenza(server);
+  registraGuardia(server);
 
   // ── Scacchi ──
   registraScacchi(server);

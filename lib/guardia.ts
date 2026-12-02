@@ -14,7 +14,10 @@ export interface Voce {
 }
 interface Progetto { repo: string; nome?: string; a_che_punto?: string }
 interface Stato { aggiornato?: string; da?: string; progetti?: Progetto[]; voci?: Voce[] }
-interface Registro { progetti?: { repo: string; livello?: string; locale?: boolean; siti?: string[] }[] }
+type Voce_registro = { repo: string; livello?: string; locale?: boolean; siti?: string[]; [k: string]: unknown };
+type Sito_registro = string | { sito: string; note?: string };
+export type Fuori = string | { repo?: string; sito?: string; motivo?: string; nota?: string; dal?: string; era?: Voce_registro | Sito_registro };
+interface Registro { progetti?: Voce_registro[]; wordpress?: Sito_registro[]; fuori?: Fuori[]; [k: string]: unknown }
 export interface Richiesta { id: string; voce: string; tipo: string; nota?: string }
 
 const GRAVITA = ['critica', 'alta', 'media', 'bassa', 'info'];
@@ -73,6 +76,15 @@ export function leggiRichieste(testo: string): Richiesta[] {
 }
 
 const repoReale = (r: string) => /^[\w.-]+\/[\w.-]+$/.test(r);
+export const MOTIVI = ['non più in uso', 'non è mia responsabilità', 'non online'] as const;
+
+/** La chiave di un progetto: owner/repo, o il dominio di un sito senza www. */
+export function chiave(x: string): string {
+  if (!/^https?:\/\//.test(x) && /^[\w-]+\/[\w.-]+$/.test(x)) return x; // owner/repo
+  try { return new URL(/^https?:\/\//.test(x) ? x : `https://${x}`).host.replace(/^www\./, ''); } catch { return x; }
+}
+const chiaveFuori = (f: Fuori) => chiave(typeof f === 'string' ? f : f.repo ?? f.sito ?? '');
+const chiaveSito = (s: Sito_registro) => chiave(typeof s === 'string' ? s : s.sito);
 
 async function tutto() {
   const [cloud, mac, registro] = await Promise.all([
@@ -80,17 +92,20 @@ async function tutto() {
   ]);
   if (!cloud && !mac) throw new ErroreGuardia('Nessuno stato della guardia sul ramo rapporti: la guardia giornaliera non ha ancora scritto stato.json.');
   const reg = new Map((registro?.progetti ?? []).map((p) => [p.repo, p]));
+  const fuori = registro?.fuori ?? [];
+  const esclusi = new Set(fuori.map(chiaveFuori));
   const fonti = [{ s: cloud, da: 'cloud' }, { s: mac, da: 'Mac' }].filter((x): x is { s: Stato; da: string } => !!x.s);
-  const voci = fonti.flatMap(({ s, da }) => (s.voci ?? []).map((v) => ({ ...v, guardia: da, aggiornato: s.aggiornato ?? null })));
+  const voci = fonti.flatMap(({ s, da }) => (s.voci ?? []).map((v) => ({ ...v, guardia: da, aggiornato: s.aggiornato ?? null })))
+    .filter((v) => !esclusi.has(chiave(v.repo)));
   const progetti = new Map<string, Progetto & { guardia: string }>();
-  for (const { s, da } of fonti) for (const p of s.progetti ?? []) progetti.set(p.repo, { ...p, guardia: da });
+  for (const { s, da } of fonti) for (const p of s.progetti ?? []) if (!esclusi.has(chiave(p.repo))) progetti.set(p.repo, { ...p, guardia: da });
   // Le richieste in coda, solo per i repo veri che hanno voci.
   const richieste = new Map<string, Richiesta[]>();
   await Promise.all([...new Set(voci.map((v) => v.repo))].filter(repoReale).map(async (repo) => {
     const f = await file(nomeRichieste(repo));
     if (f) richieste.set(repo, leggiRichieste(f.testo));
   }));
-  return { voci, progetti, reg, richieste, aggiornato: { cloud: cloud?.aggiornato ?? null, mac: mac?.aggiornato ?? null } };
+  return { voci, progetti, reg, fuori, richieste, aggiornato: { cloud: cloud?.aggiornato ?? null, mac: mac?.aggiornato ?? null } };
 }
 
 const ordine = (v: { stato: string; gravita: string }) =>
@@ -112,8 +127,20 @@ export async function progettiGuardia() {
       piu_grave: GRAVITA.find((g) => mie.some((v) => v.gravita === g)) ?? null,
       richieste_in_coda: t.richieste.get(repo)?.length ?? 0,
       link: repoReale(repo) ? `https://github.com/${repo}` : `https://${repo}`,
+      controllato: true, motivo: null as string | null, nota: null as string | null, dal: null as string | null, riprendibile: false,
     };
   }).sort((a, b) => b.serve_mauro - a.serve_mauro || GRAVITA.indexOf(a.piu_grave ?? 'info') - GRAVITA.indexOf(b.piu_grave ?? 'info'));
+  // In fondo quelli che la guardia non controlla, con il motivo.
+  for (const f of t.fuori) {
+    const k = chiaveFuori(f); if (!k) continue;
+    const o = typeof f === 'string' ? {} : f;
+    rows.push({
+      repo: k, nome: k.split('/').pop(), a_che_punto: null, livello: null, guardia_locale: false,
+      voci_aperte: 0, serve_mauro: 0, piu_grave: null, richieste_in_coda: 0,
+      link: repoReale(k) ? `https://github.com/${k}` : `https://${k}`,
+      controllato: false, motivo: o.motivo ?? 'escluso nel registro', nota: o.nota ?? null, dal: o.dal ?? null, riprendibile: !!o.era,
+    });
+  }
   return { rows, aggiornato: t.aggiornato };
 }
 
@@ -163,4 +190,54 @@ export async function richiedi({ voce, tipo, nota }: { voce: string; tipo: 'anal
     },
   });
   return { fatto: true, id, repo: v.repo, messaggio: `Richiesta ${id} in coda per ${v.repo}. La esegue l'attività locale del progetto al prossimo giro, o subito con «Esegui ora».` };
+}
+
+const oggi = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
+
+/**
+ * Mette un progetto o un sito fuori dai controlli della guardia (con il motivo), o lo riprende.
+ * Cambia solo progetti.json su main: la voce passa da `progetti` o `wordpress` a `fuori`, con `era` per tornare indietro.
+ */
+export async function cambiaControllo({ progetto, controlla, motivo, nota }: { progetto: string; controlla: boolean; motivo?: (typeof MOTIVI)[number]; nota?: string }) {
+  const k = chiave(progetto);
+  const f = await file('progetti.json', 'main');
+  if (!f) throw new ErroreGuardia('progetti.json non si legge.');
+  let reg: Registro;
+  try { reg = JSON.parse(f.testo); } catch { throw new ErroreGuardia('progetti.json non è JSON valido: non lo tocco.'); }
+  reg.progetti ??= []; reg.fuori ??= [];
+  const iFuori = reg.fuori.findIndex((x) => chiaveFuori(x) === k);
+  let messaggio: string;
+  if (!controlla) {
+    if (!motivo) throw new ErroreGuardia('Serve il motivo.');
+    const voce = { [repoReale(k) ? 'repo' : 'sito']: repoReale(k) ? k : `https://${k}`, motivo, ...(nota ? { nota: unaRiga(nota).slice(0, 300) } : {}), dal: oggi() } as Exclude<Fuori, string>;
+    if (iFuori >= 0) {
+      const prima = reg.fuori[iFuori];
+      reg.fuori[iFuori] = { ...voce, ...(typeof prima !== 'string' && prima.era ? { era: prima.era } : {}) };
+      messaggio = `${k} era già fuori dai controlli: motivo aggiornato («${motivo}»).`;
+    } else {
+      const iP = reg.progetti.findIndex((p) => p.repo === k);
+      const iW = (reg.wordpress ?? []).findIndex((s) => chiaveSito(s) === k);
+      if (iP >= 0) voce.era = reg.progetti.splice(iP, 1)[0];
+      else if (iW >= 0) voce.era = reg.wordpress!.splice(iW, 1)[0];
+      reg.fuori.push(voce);
+      messaggio = `${k} non verrà più controllato dalla guardia («${motivo}»). Si riprende dal cruscotto.`;
+    }
+  } else {
+    if (iFuori < 0) return { fatto: false, messaggio: `${k} è già sotto controllo.` };
+    const prima = reg.fuori[iFuori];
+    const era = typeof prima === 'string' ? undefined : prima.era;
+    if (!era) throw new ErroreGuardia(`${k} non ha la voce di prima nel registro: si riprende con la skill guardia-progetti, che sceglie il livello.`);
+    reg.fuori.splice(iFuori, 1);
+    if (typeof era === 'object' && 'repo' in era) reg.progetti.push(era as Voce_registro);
+    else (reg.wordpress ??= []).push(era as Sito_registro);
+    messaggio = `${k} torna sotto controllo dal prossimo giro della guardia.`;
+  }
+  await gh('/contents/progetti.json', {
+    metodo: 'PUT',
+    corpo: {
+      message: controlla ? `Cruscotto: ${k} torna sotto controllo` : `Cruscotto: ${k} fuori dai controlli (${motivo})`,
+      branch: 'main', sha: f.sha, content: Buffer.from(JSON.stringify(reg, null, 1) + '\n').toString('base64'),
+    },
+  });
+  return { fatto: true, progetto: k, messaggio };
 }

@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { ErroreGuardia, richiedi, statoGuardia } from '@/lib/guardia';
+import { cambiaControllo, ErroreGuardia, MOTIVI, richiedi, statoGuardia } from '@/lib/guardia';
 
 export const ISTRUZIONI_GUARDIA = `GUARDIA DEI PROGETTI (sicurezza e aggiornamenti dei progetti di Mauro):
 - guardia_stato legge cosa c'è da fare, progetto per progetto, con perché, fonte, gravità e rischio reale. Usalo quando Mauro chiede della guardia, degli avvisi o di un progetto.
-- guardia_richiedi lascia una richiesta di analisi o correzione all'attività locale del progetto. Solo se Mauro lo chiede per quella voce: non vale come ok a unire o pubblicare.`;
+- guardia_richiedi lascia una richiesta di analisi o correzione all'attività locale del progetto. Solo se Mauro lo chiede per quella voce: non vale come ok a unire o pubblicare.
+- guardia_controllo toglie un progetto o un sito dai controlli (non più in uso, non è responsabilità di Mauro) o lo riprende. Solo su richiesta esplicita di Mauro.`;
 
 async function esito(f: () => Promise<unknown>) {
   try {
@@ -34,4 +35,16 @@ export function registraGuardia(server: McpServer) {
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async (x) => esito(() => richiedi(x)));
+
+  server.registerTool('guardia_controllo', {
+    title: 'Controlla o no un progetto',
+    description: 'controlla false: il progetto (owner/repo) o il sito (dominio) esce dai controlli della guardia, con il motivo; le sue voci spariscono dal cruscotto. controlla true: torna sotto controllo com\'era prima. Cambia solo progetti.json di officina. Solo su richiesta esplicita di Mauro.',
+    inputSchema: z.object({
+      progetto: z.string().min(3).max(120).regex(/^[\w.:/-]+$/),
+      controlla: z.boolean(),
+      motivo: z.enum(MOTIVI).optional(),
+      nota: z.string().max(300).optional(),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async (x) => esito(() => cambiaControllo(x)));
 }

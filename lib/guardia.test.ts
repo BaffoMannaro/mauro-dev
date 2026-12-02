@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { leggiRichieste, nomeRichieste, progettiGuardia, richiedi, vociGuardia as statoGuardia } from './guardia';
+import { cambiaControllo, chiave, leggiRichieste, nomeRichieste, progettiGuardia, richiedi, vociGuardia as statoGuardia } from './guardia';
 
 // Un ramo `rapporti` finto in memoria, con l'API dei contenuti di GitHub.
 let file: Record<string, { testo: string; sha: string }>;
@@ -15,7 +15,7 @@ beforeEach(() => {
       voce({}), voce({ id: 'a-tar', gravita: 'critica', stato: 'nuova' }), voce({ id: 'a-old', gravita: 'critica', stato: 'chiusa' }),
     ] }) },
     'rapporti/stato-mac.json@rapporti': { sha: 's2', testo: JSON.stringify({ voci: [voce({ id: 'sito-wp', repo: 'esempio.it', stato: 'serve Mauro', gravita: 'critica' })] }) },
-    'progetti.json@main': { sha: 's3', testo: JSON.stringify({ progetti: [{ repo: 'o/a', livello: 'ok', locale: true }] }) },
+    'progetti.json@main': { sha: 's3', testo: JSON.stringify({ nota: 'x', progetti: [{ repo: 'o/a', livello: 'ok', locale: true }], fuori: ['o/vecchio'], wordpress: [{ sito: 'https://www.esempio.it', note: 'n' }] }) },
   };
   vi.stubGlobal('fetch', async (url: string, o: { method?: string; body?: string } = {}) => {
     const u = new URL(url); const percorso = u.pathname.replace('/repos/x/y/contents/', '');
@@ -80,5 +80,40 @@ describe('richieste', () => {
     file['richieste/o__a.md@rapporti'] = { sha: 'vecchio', testo: '# x' };
     vi.stubGlobal('fetch', async () => ({ ok: false, status: 401, json: async () => ({ message: 'segreto-di-prova' }) }));
     await expect(richiedi({ voce: 'a-ws', tipo: 'analisi' })).rejects.toThrow(/token/);
+  });
+});
+
+describe('progetti da non controllare', () => {
+  const registro = () => JSON.parse(file['progetti.json@main'].testo);
+  it('riconosce repo e domini', () => {
+    expect(chiave('o/a')).toBe('o/a');
+    expect(chiave('https://www.esempio.it')).toBe('esempio.it');
+    expect(chiave('esempio.it')).toBe('esempio.it');
+  });
+  it('un sito escluso sparisce dalle voci e va in fondo ai progetti con il motivo', async () => {
+    const r = await cambiaControllo({ progetto: 'esempio.it', controlla: false, motivo: 'non è mia responsabilità' });
+    expect(r.fatto).toBe(true);
+    expect(registro().wordpress).toEqual([]);
+    expect(registro().fuori[1]).toMatchObject({ sito: 'https://esempio.it', motivo: 'non è mia responsabilità', era: { sito: 'https://www.esempio.it' } });
+    expect(scritture[0].corpo.branch).toBe('main');
+    expect((await statoGuardia()).rows.map((v) => v.id)).not.toContain('sito-wp');
+    const p = (await progettiGuardia()).rows;
+    expect(p.at(-1)).toMatchObject({ repo: 'esempio.it', controllato: false, motivo: 'non è mia responsabilità' });
+    expect(p.find((x) => x.repo === 'o/vecchio')).toMatchObject({ controllato: false, motivo: 'escluso nel registro' });
+  });
+  it('un repo esce e rientra com\'era', async () => {
+    await cambiaControllo({ progetto: 'o/a', controlla: false, motivo: 'non più in uso', nota: 'chiuso\n a novembre' });
+    expect(registro().progetti).toEqual([]);
+    expect(registro().fuori.at(-1).nota).toBe('chiuso a novembre');
+    expect((await statoGuardia()).rows.filter((v) => v.repo === 'o/a')).toHaveLength(0);
+    await cambiaControllo({ progetto: 'o/a', controlla: true });
+    expect(registro().progetti).toEqual([{ repo: 'o/a', livello: 'ok', locale: true }]);
+    expect(registro().fuori).toEqual(['o/vecchio']);
+    expect(registro().nota).toBe('x');
+  });
+  it('senza la voce di prima non riprende, e senza motivo non esclude', async () => {
+    await expect(cambiaControllo({ progetto: 'o/vecchio', controlla: true })).rejects.toThrow(/guardia-progetti/);
+    await expect(cambiaControllo({ progetto: 'o/a', controlla: false })).rejects.toThrow(/motivo/);
+    expect(scritture).toHaveLength(0);
   });
 });

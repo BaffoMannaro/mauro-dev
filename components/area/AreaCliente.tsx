@@ -423,7 +423,7 @@ function PerTe({ stime, preventivi, attese, fatture, bloccato, onFatto }: {
           <Etichetta area={p.scaduto ? 'fumo' : 'azione'}>{p.scaduto ? 'Scaduto' : 'Preventivo'}</Etichetta>
         </div>
         <p className="text-sm sm:text-base text-chiaro mt-2">{p.oggetto}</p>
-        {p.scaduto && <p className="text-xs text-nebbia mt-1">Aprilo per chiedere un&apos;accettazione tardiva.</p>}
+        {p.scaduto && <p className="text-xs text-nebbia mt-1">Il periodo di validità è terminato.</p>}
         <div className="flex items-center gap-2 mt-3">
           {!p.scaduto && (
             <button disabled={bloccato || busy === p.id} onClick={() => rispondi(p.id, 'accetta')} className="px-btn flex-1 font-pixel text-[11px] px-3 py-2 bg-azione text-ink">Accetta</button>

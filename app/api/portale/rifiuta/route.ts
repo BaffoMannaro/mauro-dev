@@ -1,30 +1,21 @@
-import { NextRequest, NextResponse } from 'next/server';
-import sql from '@/lib/db';
-import { ensurePortaleSchema } from '@/lib/schema';
+import { NextRequest, NextResponse, after } from 'next/server';
+import { rifiutaDalPortale } from '@/lib/decisioni-preventivo';
+import { inviaAvvisoRifiuto } from '@/lib/email-accettazione';
 import { clienteDallaRichiesta } from '@/lib/portale-session';
 
+// Rifiuto dal portale (senza motivo: un campo «motivo» si ignora). Parte solo un avviso a Mauro.
 export async function POST(req: NextRequest) {
   const cid = await clienteDallaRichiesta(req);
   if (!cid) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
 
-  await ensurePortaleSchema();
   const { preventivo_id } = await req.json().catch(() => ({}));
   if (!preventivo_id) {
     return NextResponse.json({ error: 'preventivo_id mancante' }, { status: 400 });
   }
 
-  const [p] = await sql`SELECT id, stato, cliente_id FROM preventivi WHERE id = ${preventivo_id}`;
-  if (!p || p.cliente_id !== cid) {
-    return NextResponse.json({ error: 'Preventivo non trovato' }, { status: 404 });
-  }
-  if (p.stato !== 'inviato') {
-    return NextResponse.json({ error: 'Preventivo già processato' }, { status: 400 });
-  }
+  const esito = await rifiutaDalPortale(preventivo_id, cid);
+  if (!esito.ok) return NextResponse.json({ error: esito.error }, { status: esito.status });
 
-  await sql`
-    UPDATE preventivi
-    SET stato = 'rifiutato', rifiutato_at = NOW(), updated_at = NOW()
-    WHERE id = ${preventivo_id}
-  `;
+  after(() => inviaAvvisoRifiuto(esito.id));
   return NextResponse.json({ ok: true });
 }

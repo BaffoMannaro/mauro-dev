@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import sql from '@/lib/db';
 import { ensurePortaleSchema } from '@/lib/schema';
 import { createMagicToken } from '@/lib/client-auth';
@@ -12,8 +12,8 @@ export async function POST(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
 
   await ensurePortaleSchema();
   const { id } = await params;

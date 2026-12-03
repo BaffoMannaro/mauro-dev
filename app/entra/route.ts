@@ -1,38 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql from '@/lib/db';
-import { ensurePortaleSchema } from '@/lib/schema';
-import {
-  verifyClientToken,
-  createSessionToken,
-  CLIENT_COOKIE,
-} from '@/lib/client-auth';
+import { consumaMagicToken, createSessionToken, CLIENT_COOKIE } from '@/lib/client-auth';
 
-// Consuma il magic link (?token=...): verifica, apre la sessione cliente e
-// reindirizza alla dashboard.
+// Consuma il link d'accesso (?token=...): una volta sola, solo se il portale della scheda è
+// attivo. Apre la sessione cliente e reindirizza alla dashboard.
 export async function GET(req: NextRequest) {
-  const token = req.nextUrl.searchParams.get('token');
-  const payload = token ? await verifyClientToken(token) : null;
-
-  if (!payload || payload.scope !== 'magic') {
-    return NextResponse.redirect(new URL('/accedi?errore=link', req.nextUrl));
-  }
-
-  await ensurePortaleSchema();
-  const [cliente] = await sql`SELECT id FROM clienti WHERE id = ${payload.cid}`;
-  if (!cliente) {
-    return NextResponse.redirect(new URL('/accedi?errore=link', req.nextUrl));
-  }
-  await sql`UPDATE clienti SET ultimo_accesso_portale = NOW() WHERE id = ${payload.cid}`;
-
-  const session = await createSessionToken(payload.cid);
   // Redirect sullo STESSO host della richiesta (dall'header), per evitare che
   // il magic link atterri su un host diverso e finisca sul login admin.
   const host = req.headers.get('host') || req.nextUrl.host;
-  const dest = new URL(req.nextUrl.toString());
-  dest.host = host;
-  dest.pathname = '/portale';
-  dest.search = '';
-  const res = NextResponse.redirect(dest);
+  const verso = (pathname: string, search = '') => {
+    const dest = new URL(req.nextUrl.toString());
+    dest.host = host;
+    dest.pathname = pathname;
+    dest.search = search;
+    return dest;
+  };
+
+  const esito = await consumaMagicToken(req.nextUrl.searchParams.get('token'));
+  if (!esito.ok) return NextResponse.redirect(verso('/accedi', '?errore=link'));
+
+  await sql`UPDATE clienti SET ultimo_accesso_portale = NOW() WHERE id = ${esito.clienteId}`;
+  const session = await createSessionToken(esito.clienteId);
+
+  const res = NextResponse.redirect(verso('/portale'));
   res.cookies.set(CLIENT_COOKIE, session, {
     httpOnly: true,
     secure: true,

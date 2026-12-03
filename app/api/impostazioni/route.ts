@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import sql from '@/lib/db';
 import { ensureClientiSchema } from '@/lib/schema';
 
 // Key-value store per le preferenze (es. ordinamento clienti).
 // Globale: l'app è a utente singolo, quindi la preferenza vale su ogni dispositivo.
 export async function GET(req: NextRequest) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   await ensureClientiSchema();
 
   const chiave = req.nextUrl.searchParams.get('chiave');
@@ -18,8 +18,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   await ensureClientiSchema();
 
   const { chiave, valore } = await req.json();

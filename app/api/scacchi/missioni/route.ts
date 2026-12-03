@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { attivaProssima, chiudiMissione } from '@/lib/scacchi/missioni';
 import { accettaProposta } from '@/lib/scacchi/bilancio';
 
 // { azione: 'attiva_prossima' } oppure { azione: 'chiudi', id, stato: 'completata' | 'annullata' }
 export async function POST(req: NextRequest) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const body = await req.json().catch(() => ({}));
   try {
     if (body.azione === 'attiva_prossima') return NextResponse.json({ id: await attivaProssima() });

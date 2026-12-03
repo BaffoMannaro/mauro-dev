@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql from '@/lib/db';
-import { auth } from '@/lib/auth';
-import { descriviUA, ensureVisiteSchema, isBot } from '@/lib/visite';
+import { createHash } from 'node:crypto';
+import { sessioneAdmin } from '@/lib/admin';
+import { preventivoDelLink } from '@/lib/stato-preventivo';
+import { descriviUA, ensureVisiteSchema, isBot, LIMITE_APERTURE } from '@/lib/visite';
 
 // Eventi di visita inviati dalla pagina pubblica del preventivo:
 // inizio · sezione (aperta) · pdf (scaricato) · fine (tempo attivo sulla pagina).
@@ -29,18 +31,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const { token } = await params;
   await ensureVisiteSchema();
 
+  // Token inesistente o link scaduto (preventivo chiuso da più di 30 giorni): non si registra nulla.
+  const p = await preventivoDelLink(token);
+  if (!p) return ok();
+
   if (b.evento === 'inizio') {
-    if (await auth()) return ok();
-    const [p] = await sql`SELECT id FROM preventivi WHERE token = ${token}`;
-    if (!p) return ok();
+    if (await sessioneAdmin()) return ok();
+    // Limite per client: lo stesso IP + browser non crea più di N aperture nella finestra.
+    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+    const impronta = createHash('sha256').update(`${p.id}|${ip}|${ua}`).digest('base64url').slice(0, 32);
+    const [{ n }] = await sql`
+      SELECT count(*)::int AS n FROM preventivi_visite
+      WHERE preventivo_id = ${p.id} AND client_hash = ${impronta}
+        AND iniziata_at > NOW() - ${`${LIMITE_APERTURE.minuti} minutes`}::interval
+    `;
+    if (n >= LIMITE_APERTURE.massimo) return ok();
     const { dispositivo, browser, sistema } = descriviUA(ua);
     const citta = req.headers.get('x-vercel-ip-city');
     await sql`
-      INSERT INTO preventivi_visite (preventivo_id, visita_id, dispositivo, browser, sistema, citta, paese, referrer)
+      INSERT INTO preventivi_visite (preventivo_id, visita_id, dispositivo, browser, sistema, citta, paese, referrer, client_hash)
       VALUES (
         ${p.id}, ${visitaId}, ${dispositivo}, ${browser}, ${sistema},
         ${citta ? decodeURIComponent(citta) : null}, ${req.headers.get('x-vercel-ip-country')},
-        ${typeof b.referrer === 'string' && b.referrer ? b.referrer.slice(0, 200) : null}
+        ${typeof b.referrer === 'string' && b.referrer ? b.referrer.slice(0, 200) : null},
+        ${impronta}
       )
       ON CONFLICT (visita_id) DO NOTHING
     `;
@@ -48,7 +62,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   }
 
   // Gli altri eventi aggiornano solo una visita già registrata per questo preventivo.
-  const filtro = sql`visita_id = ${visitaId} AND preventivo_id = (SELECT id FROM preventivi WHERE token = ${token})`;
+  const filtro = sql`visita_id = ${visitaId} AND preventivo_id = ${p.id}`;
 
   if (b.evento === 'sezione' && typeof b.sezione === 'string') {
     const sezione = b.sezione.slice(0, 80);

@@ -2,6 +2,10 @@ import { nanoid } from 'nanoid';
 import sql from './db';
 import { ensureClientiSchema } from './schema';
 import { limitaScadenza, VALIDITA_MAX_GIORNI } from './scadenza';
+import { impostaStatoManuale } from './stato-preventivo';
+
+/** Lunghezza del token dei link pubblici: 24 caratteri nanoid (A-Za-z0-9_-), oltre 128 bit. */
+export const LUNGHEZZA_TOKEN = 24;
 
 // ─── Formato JSON del preventivo (lo stesso del modulo "Nuovo preventivo") ───
 
@@ -57,7 +61,7 @@ export async function inserisciPreventivo(body: NuovoPreventivoInput) {
       token, cliente_nome, cliente_azienda, cliente_email,
       oggetto, voci, note, scadenza, totale, iva, meta
     ) VALUES (
-      ${nanoid(8)},
+      ${nanoid(LUNGHEZZA_TOKEN)},
       ${body.cliente.nome},
       ${body.cliente.azienda || null},
       ${body.cliente.email},
@@ -180,13 +184,16 @@ export async function modificaPreventivo(id: number, m: ModificaPreventivo) {
       scadenza = ${m.preventivo?.scadenza ? limitaScadenza(m.preventivo.scadenza) : attuale.scadenza},
       totale = ${totale},
       iva = ${nuovo.preventivo.iva ?? attuale.iva},
-      stato = ${m.stato ?? attuale.stato},
       meta = ${JSON.stringify(nuovo)},
       updated_at = NOW()
     WHERE id = ${id}
     RETURNING *
   `;
-  return row;
+  if (!m.stato || m.stato === row.stato) return row;
+  // Stato a mano: stesse regole del gestionale (date, riapertura come il reset, nessuna email).
+  await impostaStatoManuale(id, m.stato);
+  const [aggiornato] = await sql`SELECT * FROM preventivi WHERE id = ${id}`;
+  return aggiornato;
 }
 
 // ─── Controllo di completezza (guida l'intervista di Claude) ───

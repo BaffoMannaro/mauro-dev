@@ -1,10 +1,8 @@
 import { NextRequest } from 'next/server';
-import { verifyClientToken, CLIENT_COOKIE } from '@/lib/client-auth';
+import { clienteDellaSessione, CLIENT_COOKIE } from '@/lib/client-auth';
 
-// Ritorna l'id del cliente autenticato dalla sessione portale, o null.
+// Ritorna l'id del cliente autenticato dalla sessione portale, o null
+// (sessione scaduta, revocata all'uscita, portale disattivato o scheda che non esiste più).
 export async function clienteDallaRichiesta(req: NextRequest): Promise<number | null> {
-  const token = req.cookies.get(CLIENT_COOKIE)?.value;
-  const session = token ? await verifyClientToken(token) : null;
-  if (!session || session.scope !== 'session') return null;
-  return session.cid;
+  return clienteDellaSessione(req.cookies.get(CLIENT_COOKIE)?.value);
 }

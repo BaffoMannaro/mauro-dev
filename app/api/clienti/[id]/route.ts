@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import sql from '@/lib/db';
 import { ensureClientiSchema } from '@/lib/schema';
 import { fonteValida } from '@/lib/fonti';
+import { cancellaScheda, ErroreScheda } from '@/lib/schede';
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   await ensureClientiSchema();
 
   const { id } = await params;
@@ -24,8 +25,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   await ensureClientiSchema();
 
   const { id } = await params;
@@ -72,13 +73,16 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
-  await ensureClientiSchema();
+  const negato = await richiediAdmin();
+  if (negato) return negato;
 
   const { id } = await params;
-  // Scollega i preventivi ma NON li elimina
-  await sql`UPDATE preventivi SET cliente_id = NULL, updated_at = NOW() WHERE cliente_id = ${id}`;
-  await sql`DELETE FROM clienti WHERE id = ${id}`;
-  return NextResponse.json({ ok: true });
+  try {
+    await cancellaScheda(Number(id));
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    if (error instanceof ErroreScheda) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error('cancellazione cliente error:', error);
+    return NextResponse.json({ error: 'Errore durante la cancellazione: nessuna modifica salvata' }, { status: 500 });
+  }
 }

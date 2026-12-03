@@ -1,13 +1,12 @@
 import sql from './db';
-import { ensureConfermaSchema } from './email-accettazione';
-import { isScaduto, limitaScadenza } from './scadenza';
-import { ensureTardivaSchema } from './tardiva';
+import { riapriPreventivo } from './stato-preventivo';
 import { ensureVisiteSchema } from './visite';
 
-// Reset di un preventivo dal gestionale o da Claude:
-//  - aperture: cancella lo storico delle aperture del link pubblico;
-//  - accettazione: torna "inviato", cancella firma, IP, email di conferma e richiesta tardiva.
-//    Se nel frattempo è scaduto, riparte con una nuova validità di 15 giorni da oggi.
+// Reset di un preventivo dal gestionale o da Claude (solo Mauro):
+//  - aperture: cancella lo storico delle aperture del link pubblico (la scadenza non cambia);
+//  - accettazione: un preventivo chiuso (accettato, rifiutato o archiviato) torna "inviato":
+//    si cancellano date, firmatario, IP, browser e stato della conferma, e la scadenza si sposta
+//    a oggi + la durata originale. Su un preventivo già "inviato" non fa nulla.
 // Non tocca fatture collegate né pagamenti delle tranches.
 
 export interface EsitoReset {
@@ -20,7 +19,7 @@ export interface EsitoReset {
 
 export async function resetPreventivo(id: number, cosa: { aperture?: boolean; accettazione?: boolean }): Promise<EsitoReset> {
   if (!cosa.aperture && !cosa.accettazione) throw new Error('Indica cosa azzerare: aperture e/o accettazione');
-  const [p] = await sql`SELECT * FROM preventivi WHERE id = ${id}`;
+  const [p] = await sql`SELECT id FROM preventivi WHERE id = ${id}`;
   if (!p) throw new Error(`Preventivo ${id} non trovato`);
 
   let aperture: number | null = null;
@@ -30,24 +29,14 @@ export async function resetPreventivo(id: number, cosa: { aperture?: boolean; ac
     aperture = rows.length;
   }
 
-  let nuovaScadenza: string | null = null;
-  if (cosa.accettazione) {
-    await ensureConfermaSchema();
-    await ensureTardivaSchema();
-    nuovaScadenza = isScaduto(p) ? limitaScadenza(null) : null;
-    await sql`
-      UPDATE preventivi SET
-        stato = 'inviato',
-        accettato_at = NULL, accettato_ip = NULL, accettato_ua = NULL,
-        accettato_nome = NULL, accettato_cognome = NULL, accettato_email = NULL,
-        conferma_email_at = NULL, conferma_email_errore = NULL,
-        richiesta_tardiva = NULL,
-        scadenza = COALESCE(${nuovaScadenza}::date, scadenza),
-        updated_at = NOW()
-      WHERE id = ${id}
-    `;
-  }
+  let riapertura = { riaperto: false, nuova_scadenza: null as string | null };
+  if (cosa.accettazione) riapertura = await riapriPreventivo(id);
 
   const [aggiornato] = await sql`SELECT * FROM preventivi WHERE id = ${id}`;
-  return { aperture_cancellate: aperture, accettazione_azzerata: !!cosa.accettazione, nuova_scadenza: nuovaScadenza, preventivo: aggiornato };
+  return {
+    aperture_cancellate: aperture,
+    accettazione_azzerata: riapertura.riaperto,
+    nuova_scadenza: riapertura.nuova_scadenza,
+    preventivo: aggiornato,
+  };
 }

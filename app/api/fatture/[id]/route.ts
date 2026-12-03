@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import sql from '@/lib/db';
 import { collegaPreventivo, ErrorePagamento, impostaStatoFattura, preparaArchivio, sincronizzaPreventivo } from '@/lib/fattura/server';
 
@@ -9,8 +9,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
 
   await preparaArchivio();
   const { id } = await params;
@@ -41,8 +41,8 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
 
   const { id } = await params;
   const [eliminata] = await sql`DELETE FROM fatture WHERE id = ${id} RETURNING preventivo_id`;

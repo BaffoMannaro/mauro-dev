@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
+import { eAdminEmail } from '@/lib/admin-email';
 import {
-  ADMIN_EMAIL,
   creaCodice,
   issuer,
   redirectAmmesso,
@@ -13,13 +13,13 @@ import {
 
 type Esito = { ok: true; r: RichiestaAutorizzazione; state: string | null } | { ok: false; msg: string };
 
-async function leggiRichiesta(p: URLSearchParams): Promise<Esito> {
+/** Controlli sui parametri, senza rete: si fanno prima del login. */
+function leggiRichiesta(p: URLSearchParams): Esito {
   const clientId = p.get('client_id');
   const redirectUri = p.get('redirect_uri');
   const codeChallenge = p.get('code_challenge');
   if (!clientId || !redirectUri) return { ok: false, msg: 'client_id o redirect_uri mancanti.' };
   if (!redirectAmmesso(redirectUri)) return { ok: false, msg: 'redirect_uri non ammesso.' };
-  if (!(await verificaClientId(clientId, redirectUri))) return { ok: false, msg: 'Client non riconosciuto.' };
   if (p.get('response_type') !== 'code') return { ok: false, msg: 'response_type non supportato.' };
   if (!codeChallenge || p.get('code_challenge_method') !== 'S256') return { ok: false, msg: 'PKCE S256 obbligatorio.' };
   return {
@@ -58,7 +58,7 @@ function pagina(titolo: string, corpo: string, status = 200) {
 const errore = (msg: string) => (console.warn('[oauth] authorize rifiutato:', msg), pagina('Autorizzazione non valida', `<h1>Autorizzazione non valida</h1><p>${esc(msg)}</p>`, 400));
 
 export async function GET(req: NextRequest) {
-  const esito = await leggiRichiesta(req.nextUrl.searchParams);
+  const esito = leggiRichiesta(req.nextUrl.searchParams);
   if (!esito.ok) return errore(esito.msg);
 
   const session = await auth();
@@ -66,7 +66,11 @@ export async function GET(req: NextRequest) {
     const next = `${req.nextUrl.pathname}${req.nextUrl.search}`;
     return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(next)}`, req.url));
   }
-  if (session.user?.email !== ADMIN_EMAIL) return errore('Account non autorizzato.');
+  const email = session.user?.email;
+  if (!email || !eAdminEmail(email)) return errore('Account non autorizzato.');
+  // Il documento del client (client_id URL) si scarica solo dopo il login dell'admin: niente richieste
+  // verso l'esterno pilotate da un anonimo.
+  if (!(await verificaClientId(esito.r.clientId, esito.r.redirectUri))) return errore('Client non riconosciuto.');
 
   const hidden = [...req.nextUrl.searchParams.entries()]
     .filter(([k]) => k !== 'decisione')
@@ -77,7 +81,7 @@ export async function GET(req: NextRequest) {
   return pagina(
     'Collega Claude',
     `<h1>Collegare Claude al gestionale?</h1>
-     <p><code>${esc(host)}</code> chiede di accedere come <strong>${esc(session.user.email)}</strong>. Potrà:</p>
+     <p><code>${esc(host)}</code> chiede di accedere come <strong>${esc(email)}</strong>. Potrà:</p>
      <ul>
        <li>leggere, creare e modificare i preventivi</li>
        <li>importare, salvare e scaricare le fatture</li>
@@ -98,11 +102,13 @@ export async function POST(req: NextRequest) {
   if (origin && origin !== issuer(req) && origin !== req.nextUrl.origin) return errore('Origine non valida.');
 
   const form = new URLSearchParams(await req.text());
-  const esito = await leggiRichiesta(form);
+  const esito = leggiRichiesta(form);
   if (!esito.ok) return errore(esito.msg);
 
   const session = await auth();
-  if (!session || session.user?.email !== ADMIN_EMAIL) return errore('Sessione scaduta: riprova il collegamento.');
+  const email = session?.user?.email;
+  if (!email || !eAdminEmail(email)) return errore('Sessione scaduta: riprova il collegamento.');
+  if (!(await verificaClientId(esito.r.clientId, esito.r.redirectUri))) return errore('Client non riconosciuto.');
 
   const dest = new URL(esito.r.redirectUri);
   if (esito.state) dest.searchParams.set('state', esito.state);
@@ -110,7 +116,7 @@ export async function POST(req: NextRequest) {
   if (form.get('decisione') !== 'si') {
     dest.searchParams.set('error', 'access_denied');
   } else {
-    dest.searchParams.set('code', await creaCodice(esito.r, session.user.email));
+    dest.searchParams.set('code', await creaCodice(esito.r, email));
   }
   console.log('[oauth] consenso', form.get('decisione'), 'client', esito.r.clientId, '→', dest.host);
   return NextResponse.redirect(dest, 303);

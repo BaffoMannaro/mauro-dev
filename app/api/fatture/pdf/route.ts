@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { parseFattura } from '@/lib/fattura/parse';
 import { rispostaPdf } from '@/lib/fattura/server';
 
 // Anteprima non salvata: riceve l'XML FatturaPA (testo) e restituisce il PDF brandizzato.
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
 
   let fattura;
   try {

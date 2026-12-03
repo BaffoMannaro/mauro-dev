@@ -29,7 +29,6 @@ interface Preventivo {
   created_at: string;
   conferma_email_at?: string | null;
   conferma_email_errore?: string | null;
-  richiesta_tardiva?: { nome: string; cognome: string; email: string; messaggio: string | null; inviata_at: string; esito?: string } | null;
   meta?: any;
 }
 
@@ -143,31 +142,9 @@ export default function PreventivoDrawer({
     }
   };
 
-  // Validità e accettazione tardiva
+  // Validità (senza scadenza un preventivo non scade mai)
   const scadenza = scadenzaEffettiva(preventivo);
   const scaduto = preventivo.stato === 'inviato' && isScaduto(preventivo);
-  const richiesta = preventivo.richiesta_tardiva && !preventivo.richiesta_tardiva.esito ? preventivo.richiesta_tardiva : null;
-  const [tardivaBusy, setTardivaBusy] = useState(false);
-  const [tardivaErrore, setTardivaErrore] = useState('');
-  const gestisciTardiva = async (azione: 'approva' | 'riapri' | 'rifiuta') => {
-    const conferme = {
-      approva: 'Confermi? Il preventivo risulterà accettato e il cliente riceverà la email di conferma.',
-      riapri: 'Riapro il preventivo per altri 15 giorni? Se c’è una richiesta, il cliente riceve una email con il link.',
-      rifiuta: 'Rifiuti la richiesta? Il cliente non riceve nessuna email.',
-    };
-    if (!confirm(conferme[azione])) return;
-    setTardivaBusy(true);
-    setTardivaErrore('');
-    const res = await fetch(`/api/preventivi/${preventivo.id}/tardiva`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ azione }),
-    });
-    const data = await res.json().catch(() => null);
-    if (res.ok) onUpdate(data);
-    else setTardivaErrore(data?.error ?? 'Errore');
-    setTardivaBusy(false);
-  };
   // Reset di aperture e accettazione
   const [resetBusy, setResetBusy] = useState(false);
   const [resetEsito, setResetEsito] = useState('');
@@ -176,7 +153,7 @@ export default function PreventivoDrawer({
       aperture: 'Cancello tutte le aperture registrate di questo preventivo? Non si può annullare.',
       accettazione:
         'Azzero l’accettazione? Il preventivo torna "inviato" e si perdono firma, IP ed esito della email di conferma. ' +
-        'Se è scaduto riparte con 15 giorni di validità. Fatture e pagamenti restano invariati.',
+        'La scadenza si sposta a oggi più la durata originale. Fatture e pagamenti restano invariati.',
     };
     if (!confirm(conferme[cosa])) return;
     setResetBusy(true);
@@ -222,45 +199,16 @@ export default function PreventivoDrawer({
 
         <div className="flex-1 px-4 py-5 sm:px-6 sm:py-6 flex flex-col gap-5 sm:gap-6">
 
-          {/* Validità / accettazione tardiva */}
+          {/* Validità */}
           {preventivo.stato === 'inviato' && (
             <div>
               <p className="text-dim text-xs font-mono mb-3">VALIDITÀ</p>
-              <div className={`rounded-xl p-4 flex flex-col gap-3 ${richiesta ? 'bg-amber-950/30 border border-amber-800/60' : 'bg-surface2'}`}>
+              <div className="rounded-xl p-4 bg-surface2">
                 <p className="text-sm">
                   <span className={scaduto ? 'text-red-400' : 'text-text'}>
-                    {scaduto ? 'Scaduto il ' : 'Accettabile fino al '}{dataLunga(scadenza)}
+                    {scadenza ? `${scaduto ? 'Scaduto il ' : 'Accettabile fino al '}${dataLunga(scadenza)}` : 'Senza scadenza'}
                   </span>
                 </p>
-                {richiesta && (
-                  <div className="flex flex-col gap-1.5 text-sm">
-                    <p className="text-amber-400 font-medium">Richiesta di accettazione tardiva</p>
-                    <p className="text-text">{richiesta.nome} {richiesta.cognome} · <span className="text-muted">{richiesta.email}</span></p>
-                    <p className="text-dim text-xs">Inviata {new Date(richiesta.inviata_at).toLocaleString('it-IT')}</p>
-                    {richiesta.messaggio && <p className="text-muted whitespace-pre-wrap bg-surface rounded-lg px-3 py-2 mt-1">{richiesta.messaggio}</p>}
-                  </div>
-                )}
-                {(richiesta || scaduto) && (
-                  <div className="flex flex-wrap gap-2">
-                    {richiesta && (
-                      <button disabled={tardivaBusy} onClick={() => gestisciTardiva('approva')}
-                        className="text-xs px-3 py-1.5 rounded-lg bg-accent text-on-accent font-semibold disabled:opacity-50 cursor-pointer">
-                        Approva accettazione
-                      </button>
-                    )}
-                    <button disabled={tardivaBusy} onClick={() => gestisciTardiva('riapri')}
-                      className="text-xs px-3 py-1.5 rounded-lg bg-surface border border-edge text-text disabled:opacity-50 cursor-pointer">
-                      Riapri per 15 giorni
-                    </button>
-                    {richiesta && (
-                      <button disabled={tardivaBusy} onClick={() => gestisciTardiva('rifiuta')}
-                        className="text-xs px-3 py-1.5 rounded-lg bg-surface border border-edge text-red-400 disabled:opacity-50 cursor-pointer">
-                        Rifiuta
-                      </button>
-                    )}
-                  </div>
-                )}
-                {tardivaErrore && <p className="text-red-400 text-xs">{tardivaErrore}</p>}
               </div>
             </div>
           )}

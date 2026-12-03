@@ -1,5 +1,6 @@
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
+import { eAdminEmail } from '@/lib/admin-email';
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
@@ -10,7 +11,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   callbacks: {
     async signIn({ profile }) {
-      return profile?.email === 'altamura.mauro@gmail.com';
+      return eAdminEmail(profile?.email);
     },
     async session({ session }) {
       return session;

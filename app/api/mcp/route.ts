@@ -1,5 +1,6 @@
 import { createMcpHandler, withMcpAuth } from 'mcp-handler';
-import { ADMIN_EMAIL, baseApp, SCOPE, verifica } from '@/lib/mcp/oauth';
+import { baseApp, SCOPE, verifica } from '@/lib/mcp/oauth';
+import { eAdminEmail } from '@/lib/admin-email';
 import { ISTRUZIONI, registraStrumenti } from '@/lib/mcp/tools';
 
 // Connettore MCP per Claude: https://app.maurodev.it/api/mcp (OAuth con il login Google del gestionale).
@@ -22,7 +23,7 @@ const conAuth = withMcpAuth(
   handler,
   async (_req, token) => {
     const p = token ? await verifica('access', token) : null;
-    if (!p || p.sub !== ADMIN_EMAIL) return undefined;
+    if (!p || !eAdminEmail(p.sub)) return undefined;
     return { token: token!, clientId: String(p.cid), scopes: [SCOPE], expiresAt: p.exp };
   },
   { required: true }

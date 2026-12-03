@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { registraFinale } from '@/lib/scacchi/finali-db';
 
 export async function POST(req: NextRequest) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const body = await req.json().catch(() => ({}));
   if (typeof body.id !== 'string' || typeof body.riuscito !== 'boolean' || !Number.isInteger(body.mosse)) {
     return NextResponse.json({ error: 'Dati non validi' }, { status: 400 });

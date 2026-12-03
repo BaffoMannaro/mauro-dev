@@ -1,14 +1,13 @@
 import sql from './db';
+import { unaVolta } from './una-volta';
 
 // Tracciamento delle aperture della pagina pubblica di un preventivo (/p/[token]).
 // Registrato dal browser (non dal semplice caricamento del link), così le anteprime di
 // WhatsApp/Gmail/Telegram e la generazione del PDF non contano. Niente IP salvato:
 // solo città/paese dai dati di Vercel, tipo di dispositivo e browser.
 
-let ensured = false;
 
-export async function ensureVisiteSchema() {
-  if (ensured) return;
+async function preparaVisiteSchema() {
   await sql`
     CREATE TABLE IF NOT EXISTS preventivi_visite (
       id SERIAL PRIMARY KEY,
@@ -28,8 +27,12 @@ export async function ensureVisiteSchema() {
     )
   `;
   await sql`CREATE INDEX IF NOT EXISTS preventivi_visite_prev ON preventivi_visite (preventivo_id, iniziata_at DESC)`;
-  ensured = true;
+  // Impronta del client (hash di IP e browser, non reversibile): limita le aperture finte.
+  await sql`ALTER TABLE preventivi_visite ADD COLUMN IF NOT EXISTS client_hash TEXT`;
 }
+
+/** Al massimo tante aperture nuove dallo stesso client sullo stesso preventivo in una finestra. */
+export const LIMITE_APERTURE = { massimo: 3, minuti: 30 };
 
 /** Robot, anteprime dei link e browser automatici (es. generazione PDF). */
 export const isBot = (ua: string) =>
@@ -116,3 +119,5 @@ export async function aperturePerPreventivo(): Promise<Record<number, { aperture
   `;
   return Object.fromEntries(rows.map((r) => [r.preventivo_id, { aperture: r.aperture, ultima: r.ultima }]));
 }
+
+export const ensureVisiteSchema = unaVolta(preparaVisiteSchema);

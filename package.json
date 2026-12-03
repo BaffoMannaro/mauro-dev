@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "mutanti": "bash scripts/mutanti-diff.sh",
     "predev": "node scripts/copia-scacchi.mjs",
     "prebuild": "node scripts/copia-scacchi.mjs"
   },

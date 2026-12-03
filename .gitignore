@@ -44,3 +44,10 @@ next-env.d.ts
 # Scacchi: copiati da node_modules da scripts/copia-scacchi.mjs
 /public/scacchi/engine/
 /public/scacchi/vendor/
+
+# Mutanti (scripts/mutanti-diff.sh)
+reports/
+.stryker-tmp/
+stryker.diff.json
+vitest.diff.config.ts
+stryker.misura.json

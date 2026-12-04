@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Guarda le PR aperte di Dependabot. Di norma dice solo cosa farebbe; unisce soltanto con UNISCI=si.
-//   GITHUB_REPOSITORY, GH_TOKEN, RICHIESTI="Verifica,Vercel", GIORNI=3
+//   GITHUB_REPOSITORY, GH_TOKEN, RICHIESTI="Verifica", GIORNI=3
 import { pacchetti, differenze, valuta, soloVersioni } from './regole.mjs';
 const repo = process.env.GITHUB_REPOSITORY, token = process.env.GH_TOKEN, davvero = process.env.UNISCI === 'si';
-const richiesti = (process.env.RICHIESTI ?? 'Verifica,Vercel').split(',').map(s => s.trim()).filter(Boolean);
+const richiesti = (process.env.RICHIESTI ?? 'Verifica').split(',').map(s => s.trim()).filter(Boolean);
 const giorniMinimi = Number(process.env.GIORNI ?? 3);
 if (!repo || !token || !richiesti.length || !(giorniMinimi >= 0)) throw new Error('configurazione mancante');
 

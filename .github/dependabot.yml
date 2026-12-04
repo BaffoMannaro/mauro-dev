@@ -1,10 +1,19 @@
 # Aggiornamenti settimanali delle dipendenze npm e delle GitHub Actions.
+# Una PR per tipo invece di una per pacchetto: si controlla e si unisce tutto insieme,
+# con una sola build di produzione. Le correzioni di sicurezza restano PR a parte
+# (i gruppi valgono solo per gli aggiornamenti di versione).
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    groups:
+      dipendenze:
+        patterns: ['*']
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      azioni:
+        patterns: ['*']

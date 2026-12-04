@@ -8,15 +8,13 @@ ESCLUDI=(':(exclude)*.md' ':(exclude).github' ':(exclude).claude' ':(exclude)doc
          ':(exclude)**/*.test.*' ':(exclude)**/*.spec.*' ':(exclude)tests' ':(exclude)test' ':(exclude)e2e')
 
 ramo="$VERCEL_GIT_COMMIT_REF"
+# Anche i rami di Dependabot: la prova che il codice compila la dà il workflow «Verifica» su GitHub.
 if [ "$VERCEL_ENV" != production ]; then
-  case "$ramo" in
-    dependabot/*) echo "Anteprima di Dependabot: si costruisce (serve alle unioni automatiche)." ;;
-    *) # Il segnale vale solo nella prima riga: nel resto del messaggio se ne può parlare.
-       if ! printf '%s\n' "$VERCEL_GIT_COMMIT_MESSAGE" | head -n 1 | grep -qF '[anteprima]'; then
-         echo "Anteprima saltata: metti [anteprima] nella prima riga del commit per averla."
-         exit 0
-       fi ;;
-  esac
+  # Il segnale vale solo nella prima riga: nel resto del messaggio se ne può parlare.
+  if ! printf '%s\n' "$VERCEL_GIT_COMMIT_MESSAGE" | head -n 1 | grep -qF '[anteprima]'; then
+    echo "Anteprima saltata ($ramo): metti [anteprima] nella prima riga del commit per averla."
+    exit 0
+  fi
 fi
 
 # Confronto con l'ultimo deploy di questo ramo; se Vercel non ce l'ha nel clone, con il commit prima.

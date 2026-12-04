@@ -1,6 +1,8 @@
-# Nei repo di livello auto: test sulle PR, senza segreti e senza eseguire script di installazione.
+# Test sulle PR e a ogni push su master, senza segreti e senza eseguire script di installazione.
 name: Verifica
-on: { pull_request: {} }
+on:
+  pull_request: {}
+  push: { branches: [master] }
 permissions: { contents: read }
 jobs:
   verifica:

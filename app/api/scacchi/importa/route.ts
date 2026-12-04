@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { elencoArchivi, importaArchivi, importaChesscom, segnaSincronizzato } from '@/lib/scacchi/chesscom';
 
 export const maxDuration = 60;
@@ -9,7 +9,8 @@ export const maxDuration = 60;
 // { azione: 'blocco', archivi: [...] }: importa un blocco di archivi.
 // { azione: 'fine', ultimo }: segna lo storico come sincronizzato.
 export async function POST(req: NextRequest) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const body = await req.json().catch(() => ({}));
   try {
     if (body.azione === 'elenco') return NextResponse.json(await elencoArchivi());

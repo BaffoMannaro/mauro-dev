@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { listaPartite, salvaPartita } from '@/lib/scacchi/db';
 
 export async function GET(req: NextRequest) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const q = req.nextUrl.searchParams;
   const esito = q.get('esito');
   const partite = await listaPartite({
@@ -17,7 +18,8 @@ export async function GET(req: NextRequest) {
 
 // Nuova partita: PGN incollato o partita contro il bot.
 export async function POST(req: NextRequest) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const body = await req.json().catch(() => ({}));
   const pgn = typeof body.pgn === 'string' ? body.pgn.trim() : '';
   if (!pgn) return NextResponse.json({ error: 'PGN mancante' }, { status: 400 });

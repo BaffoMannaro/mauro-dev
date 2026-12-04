@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { eliminaPartita, impostaColore, leggiPartita, salvaReview } from '@/lib/scacchi/db';
 import type { Review } from '@/lib/scacchi/partita';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Ctx) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const p = await leggiPartita(Number((await params).id));
   if (!p) return NextResponse.json({ error: 'Non trovata' }, { status: 404 });
   return NextResponse.json(p);
@@ -14,7 +15,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
 // { review } salva l'analisi del motore fatta nel browser; { colore } corregge il colore giocato.
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const id = Number((await params).id);
   const body = await req.json().catch(() => ({}));
   try {
@@ -27,7 +29,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 }
 
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
-  if (!(await auth())) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   await eliminaPartita(Number((await params).id));
   return NextResponse.json({ ok: true });
 }

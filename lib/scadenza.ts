@@ -36,9 +36,37 @@ export function limitaScadenza(richiesta: string | null | undefined, da = oggiRo
   return r && r < max ? r : max;
 }
 
-/** Scadenza effettiva: quella salvata oppure, per i vecchi preventivi senza, creazione + 15 giorni. */
-export function scadenzaEffettiva(p: { scadenza?: unknown; created_at?: unknown }): string {
-  return giorno(p.scadenza) ?? aggiungiGiorni(giorno(p.created_at) ?? oggiRoma(), VALIDITA_MAX_GIORNI);
+/** Scadenza effettiva: quella salvata. Senza scadenza un preventivo non scade mai (decisione di Mauro). */
+export function scadenzaEffettiva(p: { scadenza?: unknown }): string | null {
+  return giorno(p.scadenza);
 }
 
-export const isScaduto = (p: { scadenza?: unknown; created_at?: unknown }) => scadenzaEffettiva(p) < oggiRoma();
+/** Scaduto: la scadenza è passata sul calendario di Roma (vale fino alla fine del giorno di scadenza). */
+export const isScaduto = (p: { scadenza?: unknown }) => {
+  const s = scadenzaEffettiva(p);
+  return s !== null && s < oggiRoma();
+};
+
+/** Giorni di calendario da `da` ad `a` (entrambi 'AAAA-MM-GG'). */
+export function giorniTra(da: string, a: string) {
+  return Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${da}T12:00:00Z`)) / 86400000);
+}
+
+/** Giorno di calendario a Roma di un istante (TIMESTAMPTZ). */
+export function giornoRoma(v: unknown): string | null {
+  if (!v) return null;
+  const d = v instanceof Date ? v : new Date(String(v));
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+}
+
+/**
+ * Nuova scadenza quando un preventivo chiuso torna "inviato" (reset o stato a mano):
+ * oggi (Roma) più la durata originale (scadenza meno giorno di creazione). Senza scadenza resta senza.
+ */
+export function scadenzaRiaperta(p: { scadenza?: unknown; created_at?: unknown }, oggi = oggiRoma()): string | null {
+  const s = giorno(p.scadenza);
+  if (!s) return null;
+  const creato = giornoRoma(p.created_at) ?? s;
+  return aggiungiGiorni(oggi, Math.max(0, giorniTra(creato, s)));
+}

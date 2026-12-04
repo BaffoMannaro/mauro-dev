@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { parseFattura } from '@/lib/fattura/parse';
 import { preparaArchivio, salvaFattura } from '@/lib/fattura/server';
 
 // Salva (o aggiorna, se numero+anno esistono già) una fattura XML nell'archivio.
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
 
   await preparaArchivio();
   const { xml, con_logo, preventivo_id } = await req.json().catch(() => ({}));

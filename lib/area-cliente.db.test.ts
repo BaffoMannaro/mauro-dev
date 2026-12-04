@@ -1,4 +1,4 @@
-// Area cliente su Postgres vero (PGlite): fatture e lavori di una società archiviati su un'altra scheda.
+// Area cliente su Postgres vero (PGlite): cosa vede ogni scheda. Solo dati finti.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Sql } from '@/test/db-pglite';
 
@@ -25,67 +25,64 @@ beforeAll(async () => {
   await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS lavoro_fine DATE`;
   await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS scadenza DATE`;
   const ins = async (nome: string, piva: string | null) =>
-    (await sql`INSERT INTO clienti (nome, email, piva) VALUES (${nome}, ${nome + '@example.com'}, ${piva}) RETURNING id`)[0].id as number;
-  ids.claudio = await ins('Claudio', 'IT08174080724');
-  ids.ciccolella = await ins('Ciccolella', null);
-  ids.altro = await ins('Altro', 'IT99999999999');
+    (await sql`INSERT INTO clienti (nome, email, piva) VALUES (${nome}, ${nome.toLowerCase().replace(/ /g, '') + '@esempio.test'}, ${piva}) RETURNING id`)[0].id as number;
+  ids.a = await ins('Cliente A', 'IT00000000001');
+  ids.b = await ins('Cliente B', null);
+  ids.c = await ins('Cliente C', 'IT00000000002');
 
-  // La società di Claudio è (per errore) collegata alla scheda di un altro cliente.
-  ids.cream = (await sql`INSERT INTO intestatari (chiave, denominazione, piva, cliente_id) VALUES ('cream', 'CREAM SRLS', 'IT08174080724', ${ids.ciccolella}) RETURNING id`)[0].id;
+  // La società con la P.IVA di A è collegata alla scheda B.
+  ids.societa = (await sql`INSERT INTO intestatari (chiave, denominazione, piva, cliente_id) VALUES ('societa', 'SOCIETA FINTA SRL', 'IT00000000001', ${ids.b}) RETURNING id`)[0].id as number;
 
   const prev = async (token: string, oggetto: string, cliente: number | null, piva?: string) =>
     (await sql`INSERT INTO preventivi (token, cliente_nome, cliente_email, oggetto, totale, stato, cliente_id, meta)
-               VALUES (${token}, 'x', 'x@example.com', ${oggetto}, 1000, 'accettato', ${cliente}, ${piva ? JSON.stringify({ cliente: { piva } }) : null})
+               VALUES (${token}, 'x', 'x@esempio.test', ${oggetto}, 1000, 'accettato', ${cliente}, ${piva ? JSON.stringify({ cliente: { piva } }) : null})
                RETURNING id`)[0].id as number;
-  ids.migrazione = await prev('a', 'Migrazione', ids.ciccolella);
-  ids.sitoCream = await prev('b', 'Sito web di Cream', null, '08174080724');
-  ids.altroPrev = await prev('c', 'Lavoro di un altro', ids.altro, 'IT99999999999');
+  ids.migrazione = await prev('a', 'Migrazione', ids.b);
+  ids.sitoSenzaScheda = await prev('b', 'Sito senza scheda', null, '00000000001');
+  ids.cPrev = await prev('c', 'Lavoro di C', ids.c, 'IT00000000002');
 
   const fatt = async (numero: string, cliente: number | null, intestatario: number | null, preventivo: number | null, x: string | null) =>
     (await sql`INSERT INTO fatture (cliente_id, numero, importo, data, anno, stato, intestatario_id, preventivo_id, xml)
                VALUES (${cliente}, ${numero}, 300, '2026-09-18', 2026, 'pagata', ${intestatario}, ${preventivo}, ${x})
                RETURNING id`)[0].id as number;
-  ids.f24 = await fatt('24', ids.ciccolella, ids.cream, ids.migrazione, null);
-  ids.f19 = await fatt('19', null, ids.cream, null, xml('Assistenza tecnica Shopify'));
-  ids.fAltro = await fatt('7', ids.altro, null, null, null);
-  await sql`UPDATE fatture SET cliente_piva = 'IT99999999999' WHERE id = ${ids.fAltro}`;
-  // Fattura a un privato (senza P.IVA) archiviata sulla scheda di Ciccolella.
-  ids.fPrivato = await fatt('3', ids.ciccolella, null, null, null);
-  // Cliente senza P.IVA in scheda, fattura con una P.IVA che nessun cliente ha registrato.
-  ids.concept = await ins('Concept', null);
-  ids.fConcept = await fatt('5', ids.concept, null, null, null);
-  await sql`UPDATE fatture SET cliente_piva = 'IT05555555555' WHERE id = ${ids.fConcept}`;
+  ids.f24 = await fatt('24', ids.b, ids.societa, ids.migrazione, null);
+  ids.f19 = await fatt('19', null, ids.societa, null, xml('Assistenza tecnica'));
+  ids.fC = await fatt('7', ids.c, null, null, null);
+  await sql`UPDATE fatture SET cliente_piva = 'IT00000000002' WHERE id = ${ids.fC}`;
+  ids.fPrivato = await fatt('3', ids.b, null, null, null);
+  ids.d = await ins('Cliente D', null);
+  ids.fD = await fatt('5', ids.d, null, null, null);
+  await sql`UPDATE fatture SET cliente_piva = 'IT00000000005' WHERE id = ${ids.fD}`;
 });
 
+// Riscritti dal giudice il 03/12/2026 per la decisione di Mauro: nel portale ogni cliente vede solo
+// ciò che è legato alla sua scheda (cliente_id, o l'intestatario legato alla scheda); la P.IVA non dà accesso.
 describe('area cliente', () => {
-  it('mostra a Claudio le fatture e i lavori intestati alla sua P.IVA, anche su altre schede', async () => {
-    const d = (await caricaArea(ids.claudio, '2026-11-13'))!;
-    expect(d.fatture.map((f) => f.numero).sort()).toEqual(['19', '24']);
-    expect(d.preventivi.map((p) => p.oggetto).sort()).toEqual(['Migrazione', 'Sito web di Cream']);
+  it('la P.IVA non dà accesso: A non vede fatture e preventivi legati ad altre schede o a nessuna', async () => {
+    const d = (await caricaArea(ids.a, '2026-11-13'))!;
+    expect(d.fatture).toEqual([]);
+    expect(d.preventivi).toEqual([]);
+    expect(await fatturaDelCliente(ids.f19, ids.a)).toBe(false);
+    expect(await fatturaDelCliente(ids.f24, ids.a)).toBe(false);
+  });
+
+  it('non mostra niente di altre schede', async () => {
+    expect(await fatturaDelCliente(ids.fC, ids.a)).toBe(false);
+    expect(await fatturaDelCliente(ids.fC, ids.b)).toBe(false);
+    expect(await fatturaDelCliente(ids.f19, ids.c)).toBe(false);
+    expect(await fatturaDelCliente(ids.fPrivato, ids.a)).toBe(false);
+    expect(await fatturaDelCliente(ids.fD, ids.a)).toBe(false);
+  });
+
+  it('B vede le sue fatture, anche quella senza scheda il cui intestatario è legato a B', async () => {
+    const d = (await caricaArea(ids.b, '2026-11-13'))!;
+    expect(d.fatture.map((f) => f.numero).sort()).toEqual(['19', '24', '3']);
     const f19 = d.fatture.find((f) => f.numero === '19')!;
-    expect(f19.descrizione).toBe('Assistenza tecnica Shopify');
+    expect(f19.descrizione).toBe('Assistenza tecnica');
     expect(f19.pdf_url).toBe(`/api/fatture/${ids.f19}/pdf`);
-  });
-
-  it('non mostra niente di clienti con un\'altra P.IVA', async () => {
-    const d = (await caricaArea(ids.claudio, '2026-11-13'))!;
-    expect(d.fatture.some((f) => f.id === ids.fAltro)).toBe(false);
-    expect(await fatturaDelCliente(ids.fAltro, ids.claudio)).toBe(false);
-    expect(await fatturaDelCliente(ids.f19, ids.claudio)).toBe(true);
-    expect(await fatturaDelCliente(ids.f19, ids.altro)).toBe(false);
-  });
-
-  it('le fatture con P.IVA le vede solo il cliente con la stessa P.IVA', async () => {
-    const d = (await caricaArea(ids.ciccolella, '2026-11-13'))!;
-    // Cream è collegata alla scheda di Ciccolella, ma le sue fatture restano di Claudio.
-    expect(d.fatture.map((f) => f.numero)).toEqual(['3']);
-    expect(await fatturaDelCliente(ids.f24, ids.ciccolella)).toBe(false);
-    expect(await fatturaDelCliente(ids.fPrivato, ids.ciccolella)).toBe(true);
-    expect(await fatturaDelCliente(ids.fPrivato, ids.claudio)).toBe(false);
-    // P.IVA non registrata su nessun cliente: vale la scheda.
-    expect(await fatturaDelCliente(ids.fConcept, ids.concept)).toBe(true);
-    expect(await fatturaDelCliente(ids.fConcept, ids.claudio)).toBe(false);
-    // il suo preventivo resta suo
+    expect(await fatturaDelCliente(ids.f24, ids.b)).toBe(true);
+    expect(await fatturaDelCliente(ids.fPrivato, ids.b)).toBe(true);
+    expect(await fatturaDelCliente(ids.fD, ids.d)).toBe(true);
     expect(d.preventivi.map((p) => p.oggetto)).toEqual(['Migrazione']);
   });
 });

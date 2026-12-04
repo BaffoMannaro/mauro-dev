@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse, after } from 'next/server';
-import sql from '@/lib/db';
 import { inviaEmailAccettazione } from '@/lib/email-accettazione';
-import { isScaduto } from '@/lib/scadenza';
+import { accettaDalLink, leggiFirmatario } from '@/lib/decisioni-preventivo';
+import { preventivoDelLink } from '@/lib/stato-preventivo';
 
+// Accettazione dal link pubblico: chiunque abbia il link, lasciando nome, cognome ed email.
+// Il link di un preventivo chiuso da più di 30 giorni risponde come un token inesistente.
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ token: string }> }
@@ -10,52 +12,20 @@ export async function POST(
   const { token } = await params;
   const ip = req.headers.get('x-forwarded-for') ?? 'unknown';
   const ua = req.headers.get('user-agent') ?? 'unknown';
-  const body = await req.json().catch(() => ({}));
-  const { nome, cognome, email } = body;
-  if (!nome?.trim() || !cognome?.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email ?? '')) {
+  const firmatario = leggiFirmatario(await req.json().catch(() => ({})));
+  if (!firmatario) {
     return NextResponse.json({ error: 'Nome, cognome ed email validi sono obbligatori' }, { status: 400 });
   }
 
-  const rows = await sql`SELECT * FROM preventivi WHERE token = ${token}`;
-  const preventivo = rows[0];
-
+  const preventivo = await preventivoDelLink(token);
   if (!preventivo) {
     return NextResponse.json({ error: 'Preventivo non trovato' }, { status: 404 });
   }
 
-  if (preventivo.stato !== 'inviato') {
-    return NextResponse.json({ error: 'Preventivo già processato' }, { status: 400 });
-  }
-  // Scaduto: valido fino alle 23:59 del giorno di scadenza (ora italiana), al massimo 15 giorni.
-  if (isScaduto(preventivo)) {
-    return NextResponse.json({ error: 'Il preventivo è scaduto: puoi chiedere un’accettazione tardiva.' }, { status: 400 });
-  }
+  const esito = await accettaDalLink(preventivo, firmatario, ip, ua);
+  if (!esito.ok) return NextResponse.json({ error: esito.error }, { status: esito.status });
 
-  await sql`
-    ALTER TABLE preventivi 
-    ADD COLUMN IF NOT EXISTS accettato_nome TEXT,
-    ADD COLUMN IF NOT EXISTS accettato_cognome TEXT,
-    ADD COLUMN IF NOT EXISTS accettato_email TEXT,
-    ADD COLUMN IF NOT EXISTS vuole_email BOOLEAN DEFAULT false
-  `;
-
-  const updated = await sql`
-    UPDATE preventivi
-    SET 
-      stato = 'accettato',
-      accettato_at = NOW(),
-      accettato_ip = ${ip},
-      accettato_ua = ${ua},
-      accettato_nome = ${nome || null},
-      accettato_cognome = ${cognome || null},
-      accettato_email = ${email || null},
-      vuole_email = true,
-      updated_at = NOW()
-    WHERE token = ${token}
-    RETURNING id
-  `;
-
-  // Conferma al cliente + notifica a Mauro, dopo aver risposto alla pagina.
-  after(() => inviaEmailAccettazione(updated[0].id));
+  // Conferma alla scheda cliente + notifica a Mauro, dopo aver risposto alla pagina.
+  after(() => inviaEmailAccettazione(esito.id));
   return NextResponse.json({ ok: true });
 }

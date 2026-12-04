@@ -1,12 +1,70 @@
 import sql from './db';
+import { unaVolta } from './una-volta';
 
-// Idempotente e leggero (IF NOT EXISTS). Chiamato all'inizio delle pagine/route
-// dei clienti così la sezione funziona senza dover lanciare /api/setup a mano.
-// Il flag evita di ripetere la DDL nella stessa istanza serverless calda.
-let ensured = false;
+// Schema del database, idempotente (IF NOT EXISTS). Ogni funzione gira una volta per istanza:
+// il flag evita di ripetere la DDL a ogni richiesta (le rotte pubbliche non fanno DDL a schema pronto).
+// La catena completa: ensureClientiSchema → ensurePortaleSchema → ensureFattureXmlSchema
+// (poi lib/canone, lib/visite, lib/tardiva, lib/email-accettazione). /api/setup la lancia tutta.
 
-export async function ensureClientiSchema() {
-  if (ensured) return;
+
+/** Tabelle di base (prima in /api/setup): preventivi, abbonamenti, clienti, impostazioni, fatture. */
+async function preparaSchemaBase() {
+  await sql`
+    CREATE TABLE IF NOT EXISTS preventivi (
+      id SERIAL PRIMARY KEY,
+      token TEXT UNIQUE NOT NULL,
+      cliente_nome TEXT NOT NULL,
+      cliente_azienda TEXT,
+      cliente_email TEXT NOT NULL,
+      oggetto TEXT NOT NULL,
+      voci JSONB NOT NULL,
+      note TEXT,
+      scadenza DATE,
+      totale DECIMAL(10,2) NOT NULL,
+      iva BOOLEAN DEFAULT true,
+      meta JSONB,
+      stato TEXT DEFAULT 'inviato',
+      accettato_at TIMESTAMPTZ,
+      accettato_ip TEXT,
+      accettato_ua TEXT,
+      accettato_nome TEXT,
+      accettato_cognome TEXT,
+      accettato_email TEXT,
+      vuole_email BOOLEAN DEFAULT false,
+      tranches_stato JSONB,
+      lavoro_inizio DATE,
+      lavoro_fine DATE,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS meta JSONB`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS accettato_nome TEXT`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS accettato_cognome TEXT`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS accettato_email TEXT`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS vuole_email BOOLEAN DEFAULT false`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS tranches_stato JSONB`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS lavoro_inizio DATE`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS lavoro_fine DATE`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS cliente_id INTEGER`;
+  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS rifiutato_at TIMESTAMPTZ`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS abbonamenti (
+      id SERIAL PRIMARY KEY,
+      nome TEXT NOT NULL,
+      cifra DECIMAL(10,2) NOT NULL,
+      cadenza TEXT NOT NULL,
+      data_inizio DATE NOT NULL,
+      data_fine DATE,
+      attivo BOOLEAN DEFAULT true,
+      note TEXT,
+      tag TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `;
+  await sql`ALTER TABLE abbonamenti ADD COLUMN IF NOT EXISTS tag TEXT`;
+
   await sql`
     CREATE TABLE IF NOT EXISTS clienti (
       id SERIAL PRIMARY KEY,
@@ -25,7 +83,6 @@ export async function ensureClientiSchema() {
       updated_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
-  await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS cliente_id INTEGER`;
   // Fonte del cliente (diretto / agenzia): divisione interna, mai mostrata al cliente.
   await sql`ALTER TABLE clienti ADD COLUMN IF NOT EXISTS fonte TEXT`;
   await sql`
@@ -35,15 +92,32 @@ export async function ensureClientiSchema() {
       updated_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
-  ensured = true;
+  await sql`
+    CREATE TABLE IF NOT EXISTS fatture (
+      id SERIAL PRIMARY KEY,
+      cliente_id INTEGER NOT NULL,
+      preventivo_id INTEGER,
+      numero TEXT,
+      importo DECIMAL(10,2),
+      data DATE,
+      stato TEXT DEFAULT 'da_pagare',
+      pdf_url TEXT,
+      note TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `;
+}
+
+/** Schede cliente: oggi fanno parte dello schema di base. */
+export async function ensureClientiSchema() {
+  await ensureSchemaBase();
 }
 
 // Schema aggiuntivo per il portale cliente (Fase 1): fatture + flag portale.
-let ensuredPortale = false;
 
-export async function ensurePortaleSchema() {
+async function preparaPortaleSchema() {
   await ensureClientiSchema();
-  if (ensuredPortale) return;
   await sql`
     CREATE TABLE IF NOT EXISTS fatture (
       id SERIAL PRIMARY KEY,
@@ -64,16 +138,52 @@ export async function ensurePortaleSchema() {
   await sql`ALTER TABLE clienti ADD COLUMN IF NOT EXISTS ultimo_accesso_portale TIMESTAMPTZ`;
   // Consente al preventivo di segnare l'eventuale rifiuto dal portale.
   await sql`ALTER TABLE preventivi ADD COLUMN IF NOT EXISTS rifiutato_at TIMESTAMPTZ`;
-  ensuredPortale = true;
+  // Sessioni del portale (i cookie sono JWT firmati, si creano senza database):
+  // - l'uscita mette il jti del cookie tra le sessioni chiuse;
+  // - disattivare il portale (anche con SQL a mano) sposta in avanti `sessioni_valide_dal`:
+  //   le sessioni aperte prima non tornano a valere nemmeno riattivandolo;
+  // - cancellare la scheda le chiude tutte (la sessione vale solo se la scheda esiste).
+  await sql`ALTER TABLE clienti ADD COLUMN IF NOT EXISTS sessioni_valide_dal TIMESTAMPTZ`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS portale_sessioni_chiuse (
+      jti TEXT PRIMARY KEY,
+      cliente_id INTEGER NOT NULL,
+      chiusa_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      scade_at TIMESTAMPTZ NOT NULL
+    )
+  `;
+  // Link d'accesso già usati: ognuno apre una sessione una volta sola.
+  await sql`
+    CREATE TABLE IF NOT EXISTS portale_link_usati (
+      jti TEXT PRIMARY KEY,
+      cliente_id INTEGER NOT NULL,
+      usato_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      scade_at TIMESTAMPTZ NOT NULL
+    )
+  `;
+  await sql`
+    CREATE OR REPLACE FUNCTION portale_chiudi_sessioni() RETURNS trigger AS $$
+    BEGIN
+      IF COALESCE(NEW.portale_attivo, false) = false AND COALESCE(OLD.portale_attivo, false) = true THEN
+        NEW.sessioni_valide_dal := clock_timestamp();
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql
+  `;
+  await sql`DROP TRIGGER IF EXISTS clienti_portale_sessioni ON clienti`;
+  await sql`
+    CREATE TRIGGER clienti_portale_sessioni
+    BEFORE UPDATE OF portale_attivo ON clienti
+    FOR EACH ROW EXECUTE FUNCTION portale_chiudi_sessioni()
+  `;
 }
 
 // Archivio fatture da XML FatturaPA (sezione Fatture): stessa tabella del
 // portale, così una fattura salvata compare anche nella scheda del cliente.
-let ensuredFattureXml = false;
 
-export async function ensureFattureXmlSchema() {
+async function preparaFattureXmlSchema() {
   await ensurePortaleSchema();
-  if (ensuredFattureXml) return;
   // Una fattura importata può non avere (ancora) un cliente in anagrafica.
   await sql`ALTER TABLE fatture ALTER COLUMN cliente_id DROP NOT NULL`;
   await sql`ALTER TABLE fatture ADD COLUMN IF NOT EXISTS xml TEXT`;
@@ -111,7 +221,6 @@ export async function ensureFattureXmlSchema() {
   // Giorno in cui la fattura è stata segnata pagata: fa fede per l'incasso (principio di cassa).
   await sql`ALTER TABLE fatture ADD COLUMN IF NOT EXISTS pagata_il DATE`;
   await migraPagamentiFattura();
-  ensuredFattureXml = true;
 }
 
 /**
@@ -150,3 +259,9 @@ export async function migraPagamentiFattura() {
     WHERE p.fattura_id = f.id AND f.stato = 'pagata' AND f.pagata_il IS NULL
   `;
 }
+
+export const ensureSchemaBase = unaVolta(preparaSchemaBase);
+
+export const ensurePortaleSchema = unaVolta(preparaPortaleSchema);
+
+export const ensureFattureXmlSchema = unaVolta(preparaFattureXmlSchema);

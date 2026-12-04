@@ -187,14 +187,11 @@ function AccordionSection({
 export default function PreventivoCliente({
   preventivo,
   scadutoAlServer = false,
-  richiestaInviata = false,
   temaChiaro = false,
 }: {
   preventivo: Preventivo;
   /** Stato calcolato dal server, per non mostrare il modulo sbagliato prima del countdown. */
   scadutoAlServer?: boolean;
-  /** Il cliente ha già chiesto un'accettazione tardiva, in attesa di risposta. */
-  richiestaInviata?: boolean;
   /** Tema chiaro forzato dal server (PDF e ?theme=light). */
   temaChiaro?: boolean;
   pdf?: boolean;
@@ -209,12 +206,12 @@ export default function PreventivoCliente({
   const [erroreAccettazione, setErroreAccettazione] = useState('');
   const countdown = useCountdown(accettato ? null : preventivo.scadenza);
   const scaduto = countdown === 'Scaduto' || (countdown === '' && scadutoAlServer);
-  const [tardiva, setTardiva] = useState<'no' | 'invio' | 'inviata'>(richiestaInviata ? 'inviata' : 'no');
-  const [messaggio, setMessaggio] = useState('');
+  // Rifiutato o archiviato: la pagina resta leggibile ma non si decide più nulla.
+  const chiuso = !accettato && preventivo.stato !== 'inviato';
   const traccia = useTracciaVisita(preventivo.token);
   // Arrivati al modulo di accettazione il pulsante flottante non serve più.
   const moduloVisibile = useVisibile('accettazione');
-  const mostraAccetta = !accettato && !(scaduto && tardiva === 'inviata');
+  const mostraAccetta = !accettato && !chiuso && !scaduto;
 
   const meta = preventivo.meta;
   const sezioni = meta?.sezioni;
@@ -236,24 +233,6 @@ export default function PreventivoCliente({
     if (res.ok) { setAccettato(true); setConfermato(true); }
     else setErroreAccettazione((await res.json().catch(() => null))?.error ?? 'Errore nella registrazione. Riprova.');
     setLoading(false);
-  };
-
-  const handleTardiva = async () => {
-    setErroreAccettazione('');
-    if (!nome.trim()) return setErroreAccettazione('Il nome è obbligatorio');
-    if (!cognome.trim()) return setErroreAccettazione('Il cognome è obbligatorio');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setErroreAccettazione("Inserisci un'email valida");
-    setTardiva('invio');
-    const res = await fetch(`/api/p/${preventivo.token}/richiesta-tardiva`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nome, cognome, email, messaggio }),
-    });
-    if (res.ok) setTardiva('inviata');
-    else {
-      setTardiva('no');
-      setErroreAccettazione((await res.json().catch(() => null))?.error ?? 'Errore nell’invio. Riprova.');
-    }
   };
 
   const inputCls = "w-full bg-bg border border-edge rounded-lg px-3 py-2 text-sm text-text placeholder-dim focus:outline-none focus:border-slate";
@@ -501,46 +480,15 @@ export default function PreventivoCliente({
         )}
 
         {/* ── Accettazione / Conferma ── */}
-        {!accettato && scaduto ? (
-          <div id="accettazione" className="scroll-mt-6 print:hidden">
-            {tardiva === 'inviata' ? (
-              <div className="border border-edge bg-surface rounded-xl p-6 text-center">
-                <p className="text-text font-semibold">Richiesta inviata</p>
-                <p className="text-dim text-sm mt-1">
-                  Ho ricevuto la tua richiesta di accettare questo preventivo anche se è scaduto: ti rispondo a breve via email.
-                </p>
-              </div>
-            ) : (
-              <AccordionSection title="Preventivo scaduto" defaultOpen>
-                <p className="text-muted text-sm mb-5 leading-relaxed">
-                  Il periodo di validità è terminato, ma puoi ancora chiedermi di accettarlo alle stesse condizioni.
-                  Compila il modulo: mi arriva una email e ti rispondo al più presto.
-                </p>
-                <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3 mb-3">
-                  <div>
-                    <input type="text" name="given-name" autoComplete="given-name" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome *" aria-label="Nome" required className={inputCls} />
-                  </div>
-                  <div>
-                    <input type="text" name="family-name" autoComplete="family-name" value={cognome} onChange={(e) => setCognome(e.target.value)} placeholder="Cognome *" aria-label="Cognome" required className={inputCls} />
-                  </div>
-                </div>
-                <div className="mb-3">
-                  <input type="email" name="email" autoComplete="email" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email *" aria-label="Email" required className={inputCls} />
-                </div>
-                <div className="mb-4">
-                  <textarea value={messaggio} onChange={(e) => setMessaggio(e.target.value)} rows={3} maxLength={2000}
-                    placeholder="Messaggio (facoltativo)" aria-label="Messaggio" className={`${inputCls} resize-y`} />
-                </div>
-                {erroreAccettazione && <p className="text-red-400 text-xs mb-3 font-mono">⚠ {erroreAccettazione}</p>}
-                <button
-                  onClick={handleTardiva}
-                  disabled={tardiva === 'invio'}
-                  className="w-full bg-accent text-on-accent font-semibold py-3 rounded-xl disabled:opacity-30 hover:bg-accent/90 enabled:hover:-translate-y-0.5 enabled:active:scale-[0.99] transition-[background-color,opacity,translate,scale] duration-200 cursor-pointer"
-                >
-                  {tardiva === 'invio' ? 'Invio…' : 'Chiedi di accettarlo lo stesso'}
-                </button>
-              </AccordionSection>
-            )}
+        {chiuso ? (
+          <div id="accettazione" className="scroll-mt-6 border border-edge bg-surface rounded-xl p-6 text-center print:hidden">
+            <p className="text-text font-semibold">Preventivo chiuso</p>
+            <p className="text-dim text-sm mt-1">Questo preventivo non è più accettabile. Per riparlarne scrivimi.</p>
+          </div>
+        ) : !accettato && scaduto ? (
+          <div id="accettazione" className="scroll-mt-6 border border-edge bg-surface rounded-xl p-6 text-center print:hidden">
+            <p className="text-text font-semibold">Preventivo scaduto</p>
+            <p className="text-dim text-sm mt-1">Il periodo di validità è terminato. Per riaprirlo scrivimi.</p>
           </div>
         ) : !accettato ? (
           <div id="accettazione" className="scroll-mt-6 print:hidden">

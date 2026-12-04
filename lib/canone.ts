@@ -1,15 +1,14 @@
 import sql from './db';
+import { unaVolta } from './una-volta';
 import { ensureFattureXmlSchema } from './schema';
 import { calcolaMesi, fmtMinuti, meseDi, nomeMese, type MeseCanone } from './canone-calcolo';
 
 // Canone ore mensile di un cliente: canone, registro interventi, lavori (timeline) e richieste.
 // La pagina cliente è /canone su area.maurodev.it; Mauro registra le ore dal gestionale o via MCP.
 
-let ensured = false;
 
-export async function ensureCanoneSchema() {
+async function preparaCanoneSchema() {
   await ensureFattureXmlSchema();
-  if (ensured) return;
   await sql`
     CREATE TABLE IF NOT EXISTS canoni (
       id SERIAL PRIMARY KEY,
@@ -80,7 +79,6 @@ export async function ensureCanoneSchema() {
     )
   `;
   await sql`CREATE INDEX IF NOT EXISTS richieste_cliente ON richieste (cliente_id, created_at DESC)`;
-  ensured = true;
 }
 
 export const STATI_LAVORO = ['da_avviare', 'in_corso', 'attesa_cliente', 'completato'] as const;
@@ -498,3 +496,5 @@ export async function datiCanone(clienteId: number, oggi = new Date().toISOStrin
     pagamenti: await pagamentiInScadenza(clienteId, canone, corrente),
   };
 }
+
+export const ensureCanoneSchema = unaVolta(preparaCanoneSchema);

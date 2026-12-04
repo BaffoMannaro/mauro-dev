@@ -1,14 +1,16 @@
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
+import sql from '@/lib/db';
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import { getPublicOrigin } from 'mcp-handler';
 
 // Server OAuth 2.1 minimale e stateless per il connettore MCP di Claude.
 // L'utente si autentica con il login Google del gestionale (next-auth, solo Mauro);
-// codici e token sono JWT firmati, quindi niente tabelle da gestire.
+// codici e token sono JWT firmati. Una sola tabella (oauth_usati) ricorda i codici
+// e i refresh token già usati: il codice vale una volta, il refresh ruota.
 //
 // Revoca: cambiando MCP_TOKEN_VERSION (env) tutti i token emessi smettono di valere.
 
-export const ADMIN_EMAIL = 'altamura.mauro@gmail.com';
+export { ADMIN_EMAIL } from '@/lib/admin-email';
 export const SCOPE = 'mcp';
 
 const ACCESS_TTL = 60 * 60; // 1 ora
@@ -28,7 +30,7 @@ const versione = () => process.env.MCP_TOKEN_VERSION || '1';
 type Tipo = 'code' | 'access' | 'refresh' | 'download';
 
 async function firma(tipo: Tipo, claims: JWTPayload, ttl: number) {
-  return new SignJWT({ ...claims, typ: tipo, v: versione() })
+  return new SignJWT({ ...claims, typ: tipo, v: versione(), jti: randomUUID() })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(Math.floor(Date.now() / 1000) + ttl)
@@ -43,6 +45,35 @@ export async function verifica(tipo: Tipo, token: string): Promise<JWTPayload | 
   } catch {
     return null;
   }
+}
+
+// ─── Uso singolo (codici e refresh) ──────────────────────────
+
+let usatiPronti: Promise<void> | null = null;
+function ensureOauthSchema() {
+  usatiPronti ??= (async () => {
+    await sql`CREATE TABLE IF NOT EXISTS oauth_usati (jti TEXT PRIMARY KEY, usato_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), scade_at TIMESTAMPTZ NOT NULL)`;
+  })().catch((e) => {
+    usatiPronti = null;
+    throw e;
+  });
+  return usatiPronti;
+}
+
+/**
+ * Segna come usato un codice o un refresh token. Vero solo la prima volta:
+ * un secondo uso (anche in contemporanea) trova il jti già presente.
+ */
+export async function consuma(payload: JWTPayload): Promise<boolean> {
+  if (typeof payload.jti !== 'string' || typeof payload.exp !== 'number') return false;
+  await ensureOauthSchema();
+  const righe = await sql`
+    INSERT INTO oauth_usati (jti, scade_at) VALUES (${payload.jti}, to_timestamp(${payload.exp}))
+    ON CONFLICT (jti) DO NOTHING RETURNING jti
+  `;
+  if (!righe.length) return false;
+  await sql`DELETE FROM oauth_usati WHERE scade_at < NOW()`;
+  return true;
 }
 
 // ─── URL ─────────────────────────────────────────────────────

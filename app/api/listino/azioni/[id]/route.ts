@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import { eliminaAzione, modificaAzione } from '@/lib/listino-db';
 
 // Rinomina / ricategorizza un'azione, oppure la unisce in un'altra (unisci_in).
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const { id } = await params;
   try {
     return NextResponse.json(await modificaAzione(Number(id), await req.json()));
@@ -16,8 +16,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 // Elimina l'azione: le sue voci tornano da classificare.
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
   const { id } = await params;
   await eliminaAzione(Number(id));
   return NextResponse.json({ ok: true });

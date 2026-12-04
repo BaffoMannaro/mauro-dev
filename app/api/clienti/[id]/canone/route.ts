@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { richiediAdmin } from '@/lib/admin';
 import {
   eliminaIntervento,
   eliminaLavoro,
@@ -20,8 +20,8 @@ const str = (v: unknown) => (v === '' || v == null ? null : String(v));
 
 // Canone ore di un cliente (lato admin): un'unica route con { azione, ... }.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  const negato = await richiediAdmin();
+  if (negato) return negato;
 
   const cid = Number((await params).id);
   const b = await req.json().catch(() => ({}));

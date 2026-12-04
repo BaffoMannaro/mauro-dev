@@ -16,16 +16,14 @@ export async function caricaArea(clienteId: number, oggi: string) {
   const [cliente] = await sql`SELECT id, nome, azienda, email, telefono, piva FROM clienti WHERE id = ${clienteId}`;
   if (!cliente) return null;
 
-  const piva = normPiva(cliente.piva);
-  const fattureDelCliente = condizioneFatture(clienteId, piva);
+  const fattureDelCliente = condizioneFatture(clienteId);
 
+  // Solo i preventivi della scheda: la P.IVA e le fatture di altre schede non danno accesso.
   const preventivi = await sql`
     SELECT id, token, oggetto, totale, stato, scadenza, tranches_stato,
            lavoro_inizio, lavoro_fine, accettato_at, created_at, meta
     FROM preventivi p
     WHERE p.cliente_id = ${clienteId}
-       OR p.id IN (SELECT f.preventivo_id FROM fatture f WHERE f.preventivo_id IS NOT NULL AND ${fattureDelCliente})
-       OR (${piva} <> '' AND upper(regexp_replace(regexp_replace(COALESCE(p.meta->'cliente'->>'piva', ''), '[^A-Za-z0-9]', '', 'g'), '^IT', '', 'i')) = ${piva})
     ORDER BY created_at DESC
   `;
   const fatture = await sql`
@@ -81,34 +79,23 @@ function descrizioneFattura(xml: string | null) {
   }
 }
 
-// P.IVA normalizzata (senza "IT", spazi e simboli).
-const normPiva = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^IT/, '');
-
 /**
- * Fatture (alias f) che appartengono al cliente. Decide la P.IVA dell'intestatario quando
- * è quella di un cliente in anagrafica: allora la vede solo quel cliente, anche se la fattura
- * è archiviata su un'altra scheda (es. lavori per conto di un'agenzia, fatturati all'agenzia).
- * Altrimenti (privati, o P.IVA non registrata su nessun cliente) vale la scheda: il cliente
- * della fattura o della società collegata.
+ * Fatture (alias f) della scheda (decisione di Mauro: ognuno vede solo la sua scheda).
+ * Decide cliente_id della fattura; se è NULL, decide l'intestatario legato alla scheda.
+ * La P.IVA non dà accesso: due schede con la stessa P.IVA non si vedono a vicenda.
  */
-function condizioneFatture(clienteId: number, piva: string) {
-  const norm = (espr: ReturnType<typeof sql>) =>
-    sql`upper(regexp_replace(regexp_replace(COALESCE(${espr}, ''), '[^A-Za-z0-9]', '', 'g'), '^IT', '', 'i'))`;
-  const pivaFattura = norm(sql`COALESCE((SELECT i.piva FROM intestatari i WHERE i.id = f.intestatario_id), f.cliente_piva)`);
+function condizioneFatture(clienteId: number) {
   return sql`(
-    CASE WHEN ${pivaFattura} <> '' AND EXISTS (SELECT 1 FROM clienti c WHERE ${norm(sql`c.piva`)} = ${pivaFattura})
-      THEN ${piva} <> '' AND ${pivaFattura} = ${piva}
-      ELSE f.cliente_id = ${clienteId}
-        OR f.intestatario_id IN (SELECT i.id FROM intestatari i WHERE i.cliente_id = ${clienteId})
-    END
+    f.cliente_id = ${clienteId}
+    OR (f.cliente_id IS NULL AND f.intestatario_id IN (SELECT i.id FROM intestatari i WHERE i.cliente_id = ${clienteId}))
   )`;
 }
 
 /** La fattura è visibile (e scaricabile) da questo cliente dell'area? */
 export async function fatturaDelCliente(fatturaId: number, clienteId: number) {
   await ensureFattureXmlSchema();
-  const [c] = await sql`SELECT piva FROM clienti WHERE id = ${clienteId}`;
+  const [c] = await sql`SELECT id FROM clienti WHERE id = ${clienteId}`;
   if (!c) return false;
-  const [r] = await sql`SELECT 1 FROM fatture f WHERE f.id = ${fatturaId} AND ${condizioneFatture(clienteId, normPiva(c.piva))}`;
+  const [r] = await sql`SELECT 1 FROM fatture f WHERE f.id = ${fatturaId} AND ${condizioneFatture(clienteId)}`;
   return !!r;
 }

@@ -9,7 +9,6 @@ import {
   ErrorePagamento,
   fattureDelPreventivo,
   impostaStatoFattura,
-  ordineFatture,
   pagamentiJson,
   preparaArchivio,
   preventiviCollegabili,
@@ -26,8 +25,8 @@ import {
   applicaModello,
   controllaPreventivo,
   CAMPI_RICHIESTI_DEFAULT,
+  creaPreventivo,
   daJson,
-  inserisciPreventivo,
   leggiModello,
   modificaPreventivo,
   salvaModello,
@@ -36,10 +35,11 @@ import {
 import { baseApp, baseSito, linkDownloadFattura } from './oauth';
 import { FONTE_IDS, fonteLabel } from '@/lib/fonti';
 import { aperturePerPreventivo, visiteDelPreventivo } from '@/lib/visite';
-import { isScaduto, scadenzaEffettiva, VALIDITA_MAX_GIORNI } from '@/lib/scadenza';
+import { giornoRoma, isScaduto, oggiRoma, scadenzaEffettiva, VALIDITA_MAX_GIORNI } from '@/lib/scadenza';
 import { resetPreventivo } from '@/lib/reset-preventivo';
 import { calcolaListino, daClassificare } from '@/lib/listino';
 import {
+  azionePerNome,
   classificaVoci,
   creaAzione,
   leggiAzioni,
@@ -60,6 +60,7 @@ import {
   STATI_LAVORO,
   STATI_RICHIESTA,
   stimaRichiesta,
+  verificaCliente,
 } from '@/lib/canone';
 import { fmtMinuti, parseOre } from '@/lib/canone-calcolo';
 import { notificaStima } from '@/lib/canone-email';
@@ -112,7 +113,12 @@ const esitoPagamenti = (s: StatoPagamenti) => ({
   pagata_il: s.pagata_il,
 });
 
-const iso = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? String(d).slice(0, 10) : null);
+/** Fatture `f` della scheda `c`: per cliente_id, o senza cliente ma della società legata alla scheda (E28). */
+const fattureDelCliente = () => sql`
+  (f.cliente_id = c.id
+   OR (f.cliente_id IS NULL AND f.intestatario_id IN (SELECT i.id FROM intestatari i WHERE i.cliente_id = c.id)))
+`;
+
 
 const linkPreventivo = (token: string) => ({
   link_pubblico: `${baseSito()}/p/${token}`,
@@ -131,8 +137,9 @@ function riepilogoPreventivo(p: any) {
     stato: p.stato,
     scadenza: scadenzaEffettiva(p),
     scaduto: p.stato === 'inviato' && isScaduto(p),
-    creato_il: iso(p.created_at),
-    accettato_il: iso(p.accettato_at),
+    // Giorni sul calendario di Roma (S11), come gli altri «oggi» (O7, P5).
+    creato_il: giornoRoma(p.created_at),
+    accettato_il: giornoRoma(p.accettato_at),
     ...linkPreventivo(p.token),
   };
 }
@@ -177,6 +184,12 @@ const testataSchema = z.object({
 
 // ─── Registrazione ───────────────────────────────────────────
 
+/**
+ * Motivo ILIKE per «contiene il testo», senza maiuscole: `%` e `_` del testo valgono come caratteri
+ * normali, non come jolly (R28). null se non c'è niente da cercare.
+ */
+const motivoCerca = (cerca?: string) => (cerca ? `%${cerca.replace(/[\\%_]/g, '\\$&')}%` : null);
+
 export function registraStrumenti(server: McpServer) {
   const sola = { readOnlyHint: true, openWorldHint: false };
 
@@ -197,12 +210,12 @@ export function registraStrumenti(server: McpServer) {
       annotations: sola,
     },
     async ({ stato, cerca, limite }) => {
-      const q = cerca ? `%${cerca}%` : null;
+      const q = motivoCerca(cerca);
       const rows = await sql`
         SELECT * FROM preventivi
         WHERE (${stato ?? null}::text IS NULL OR stato = ${stato ?? null})
           AND (${q}::text IS NULL OR cliente_nome ILIKE ${q} OR cliente_azienda ILIKE ${q} OR oggetto ILIKE ${q})
-        ORDER BY created_at DESC LIMIT ${limite}
+        ORDER BY created_at DESC, id DESC LIMIT ${limite}
       `;
       const aperture = await aperturePerPreventivo();
       return testo(
@@ -268,7 +281,8 @@ export function registraStrumenti(server: McpServer) {
       try {
         const modello = await leggiModello();
         const completo = usa_modello ? applicaModello(dati as PreventivoJson, modello) : (dati as PreventivoJson);
-        const esito = controllaPreventivo(completo, modello);
+        // Senza modello si controllano solo i campi richiesti, senza aggiungere sezioni.
+        const esito = controllaPreventivo(completo, usa_modello ? modello : { campi_richiesti: modello.campi_richiesti });
         if (!esito.completo && !conferma_incompleto) {
           return errore(
             'Preventivo NON creato: servono altre informazioni. Fai all’utente queste domande (poche per volta), ' +
@@ -276,8 +290,9 @@ export function registraStrumenti(server: McpServer) {
               JSON.stringify({ mancanti: esito.mancanti, da_migliorare: esito.da_migliorare }, null, 2)
           );
         }
-        const p = await inserisciPreventivo(daJson(completo));
-        return testo({ creato: true, ...riepilogoPreventivo(p), dati: completo });
+        // Con usa_modello false la validità è il predefinito (15).
+        const p = await creaPreventivo(daJson(completo), usa_modello ? modello.validita_giorni : VALIDITA_MAX_GIORNI);
+        return testo({ creato: true, ...riepilogoPreventivo(p), dati: p.meta });
       } catch (e) {
         return errore((e as Error).message);
       }
@@ -301,11 +316,10 @@ export function registraStrumenti(server: McpServer) {
     },
     async (bozza) => {
       const modello = await leggiModello();
-      const dati = applicaModello(
+      const esito = controllaPreventivo(
         { cliente: { ...bozza.cliente }, preventivo: { ...bozza.preventivo }, sezioni: { ...bozza.sezioni } } as PreventivoJson,
         modello
       );
-      const esito = controllaPreventivo(dati, modello);
       return testo({
         completo: esito.completo,
         totale: esito.totale,
@@ -386,9 +400,11 @@ export function registraStrumenti(server: McpServer) {
     },
     async () => {
       const m = await leggiModello();
+      const mai = Object.keys(m).every((k) => k === 'validita_giorni');
       return testo({
-        ...(Object.keys(m).length ? m : { vuoto: true, suggerimento: 'Nessun modello: usa aggiorna_modello_preventivo per definirlo.' }),
-        campi_richiesti: m.campi_richiesti?.length ? m.campi_richiesti : CAMPI_RICHIESTI_DEFAULT,
+        ...(mai ? { vuoto: true, suggerimento: 'Nessun modello: usa aggiorna_modello_preventivo per definirlo.' } : m),
+        validita_giorni: m.validita_giorni,
+        campi_richiesti: Array.isArray(m.campi_richiesti) ? m.campi_richiesti : CAMPI_RICHIESTI_DEFAULT,
       });
     }
   );
@@ -488,7 +504,7 @@ export function registraStrumenti(server: McpServer) {
       return testo({
         salvata: true,
         id: row.id,
-        cliente_collegato: row.cliente_id != null,
+        cliente_collegato: row.cliente_collegato === true,
         stato: row.stato,
         ...riepilogo,
         preventivo_collegato: row.preventivo_id ? { id: row.preventivo_id, oggetto: row.preventivo_oggetto } : null,
@@ -514,26 +530,32 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ anno, stato, cerca }) => {
       await preparaArchivio();
-      const q = cerca ? `%${cerca}%` : null;
+      const q = motivoCerca(cerca);
+      // Tutte le fatture, anche quelle aggiunte a mano senza XML (decisione Q1), dalla più recente per data.
+      // cerca: committente della fattura o nome della scheda (anche via la società legata alla scheda).
       const rows = await sql`
         ${archivioSelect()}
-        WHERE xml IS NOT NULL
-          AND (${anno ?? null}::int IS NULL OR anno = ${anno ?? null})
+        WHERE (${anno ?? null}::int IS NULL OR COALESCE(extract(year FROM data)::int, anno) = ${anno ?? null})
           AND (${stato ?? null}::text IS NULL OR stato = ${stato ?? null})
-          AND (${q}::text IS NULL OR cliente_nome ILIKE ${q} OR numero ILIKE ${q})
-        ORDER BY ${ordineFatture()}
+          AND (${q}::text IS NULL OR cliente_nome ILIKE ${q} OR numero ILIKE ${q}
+               OR EXISTS (
+                 SELECT 1 FROM clienti c
+                 WHERE c.nome ILIKE ${q}
+                   AND (c.id = fatture.cliente_id
+                        OR (fatture.cliente_id IS NULL
+                            AND c.id = (SELECT i.cliente_id FROM intestatari i WHERE i.id = fatture.intestatario_id)))
+               ))
+        ORDER BY data DESC NULLS LAST, id DESC
       `;
       return testo(
         rows.map((r) => ({
           id: r.id, numero: r.numero, data: r.data, cliente: r.cliente_nome,
           importo: r.importo, incassato: r.incassato, residuo: Math.round(r.residuo * 100) / 100,
-          stato: r.stato, pagata_il: r.pagata_il, cliente_collegato: r.cliente_id != null,
+          stato: r.stato, pagata_il: r.pagata_il, cliente_collegato: r.cliente_collegato === true,
           preventivo: r.preventivo_id ? { id: r.preventivo_id, oggetto: r.preventivo_oggetto } : null,
-          ...(r.pagamenti.length > 0 && {
-            pagamenti: (r.pagamenti as { id: number; data: string; importo_cent: number; metodo: string | null }[]).map((p) => ({
-              id: p.id, data: p.data, importo: inEuro(p.importo_cent), ...(p.metodo && { metodo: p.metodo }),
-            })),
-          }),
+          pagamenti: (r.pagamenti as { id: number; data: string; importo_cent: number; metodo: string | null }[]).map((p) => ({
+            id: p.id, data: p.data, importo: inEuro(p.importo_cent), ...(p.metodo && { metodo: p.metodo }),
+          })),
         }))
       );
     }
@@ -552,7 +574,7 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ id, con_logo }) => {
       await preparaArchivio();
-      const [r] = await sql`SELECT id, numero, cliente_nome FROM fatture WHERE id = ${id} AND xml IS NOT NULL`;
+      const [r] = await sql`SELECT id, numero, cliente_nome FROM fatture WHERE id = ${id}`;
       if (!r) return errore(`Fattura ${id} non trovata`);
       if (con_logo !== undefined) await sql`UPDATE fatture SET con_logo = ${con_logo} WHERE id = ${id}`;
       return testo({ id, numero: r.numero, cliente: r.cliente_nome, link_pdf: await linkDownloadFattura(id) });
@@ -687,7 +709,7 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ cerca }) => {
       await preparaArchivio();
-      const q = cerca ? `%${cerca}%` : null;
+      const q = motivoCerca(cerca);
       const rows = await sql`
         SELECT i.id, i.denominazione, i.piva, i.codice_fiscale, i.indirizzo, i.localita, i.codice_destinatario, i.pec,
                to_char(i.dati_al, 'YYYY-MM-DD') AS dati_al, i.cliente_id, c.nome AS cliente,
@@ -695,8 +717,8 @@ export function registraStrumenti(server: McpServer) {
         FROM intestatari i
         LEFT JOIN clienti c ON c.id = i.cliente_id
         LEFT JOIN fatture f ON f.intestatario_id = i.id
-        WHERE ${q}::text IS NULL OR i.denominazione ILIKE ${q} OR i.piva ILIKE ${q}
-        GROUP BY i.id, c.nome ORDER BY fatturato DESC
+        WHERE ${q}::text IS NULL OR i.denominazione ILIKE ${q} OR i.piva ILIKE ${q} OR c.nome ILIKE ${q}
+        GROUP BY i.id, c.nome ORDER BY fatturato DESC, i.id
       `;
       return testo(rows);
     }
@@ -718,15 +740,18 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ societa_id, cliente_id, aggiorna_fatture }) => {
       await preparaArchivio();
+      const [soc] = await sql`SELECT id FROM intestatari WHERE id = ${societa_id}`;
+      if (!soc) return errore(`Società ${societa_id} non trovata`);
       if (cliente_id != null) {
         const [c] = await sql`SELECT id FROM clienti WHERE id = ${cliente_id}`;
         if (!c) return errore(`Cliente ${cliente_id} non trovato`);
       }
       const rows = await sql`UPDATE intestatari SET cliente_id = ${cliente_id}, updated_at = NOW() WHERE id = ${societa_id} RETURNING denominazione`;
       if (!rows.length) return errore(`Società ${societa_id} non trovata`);
+      // Con aggiorna_fatture le fatture già salvate seguono la società (null = restano senza cliente, O36).
       let fatture = 0;
-      if (aggiorna_fatture && cliente_id != null) {
-        fatture = (await sql`UPDATE fatture SET cliente_id = ${cliente_id} WHERE intestatario_id = ${societa_id} RETURNING id`).length;
+      if (aggiorna_fatture) {
+        fatture = (await sql`UPDATE fatture SET cliente_id = ${cliente_id}, updated_at = NOW() WHERE intestatario_id = ${societa_id} RETURNING id`).length;
       }
       return testo({ societa: rows[0].denominazione, cliente_id, fatture_aggiornate: fatture });
     }
@@ -748,15 +773,16 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ anno }) => {
       await preparaArchivio();
-      const a = anno ?? new Date().getFullYear();
+      const a = anno ?? Number(oggiRoma().slice(0, 4));
 
       // Tutto l'archivio: l'incassato dell'anno comprende pagamenti di fatture emesse prima.
-      const archivio = (await sql`${archivioSelect()} WHERE xml IS NOT NULL`) as RigaAnalisi[];
+      // Tutte le fatture, anche quelle aggiunte a mano senza XML (decisione Q1).
+      const archivio = (await sql`${archivioSelect()}`) as RigaAnalisi[];
       const s = calcolaAnalisi(archivio, a);
 
       const prev = await sql`
         SELECT stato, count(*)::int AS n, coalesce(sum(totale), 0)::float8 AS totale
-        FROM preventivi WHERE extract(year FROM created_at) = ${a} GROUP BY stato
+        FROM preventivi WHERE extract(year FROM created_at AT TIME ZONE 'Europe/Rome') = ${a} GROUP BY stato
       `;
       const per = Object.fromEntries(prev.map((r) => [r.stato, { n: r.n, totale: r.totale }]));
       const decisi = (per.accettato?.n ?? 0) + (per.rifiutato?.n ?? 0);
@@ -764,9 +790,16 @@ export function registraStrumenti(server: McpServer) {
       const perFonte = await sql`
         SELECT c.fonte, count(*)::int AS lavori, COALESCE(sum(p.totale), 0)::float8 AS valore
         FROM preventivi p LEFT JOIN clienti c ON c.id = p.cliente_id
-        WHERE p.stato IN ('accettato', 'archiviato') AND extract(year FROM p.created_at) = ${a}
+        WHERE p.stato = 'accettato' AND extract(year FROM p.created_at AT TIME ZONE 'Europe/Rome') = ${a}
         GROUP BY c.fonte ORDER BY valore DESC
       `;
+      // In attesa: preventivi «inviato» dell'anno non ancora scaduti (S8); senza scadenza non scadono (E4).
+      const inviati = await sql`
+        SELECT scadenza, totale FROM preventivi
+        WHERE stato = 'inviato' AND extract(year FROM created_at AT TIME ZONE 'Europe/Rome') = ${a}
+      `;
+      const valoreInAttesa =
+        Math.round(inviati.filter((p) => !isScaduto(p)).reduce((t, p) => t + Number(p.totale || 0), 0) * 100) / 100;
 
       await ensureClientiSchema(); // tabella impostazioni
       const [impFisco] = await sql`SELECT valore FROM impostazioni WHERE chiave = 'fisco'`;
@@ -808,7 +841,7 @@ export function registraStrumenti(server: McpServer) {
         preventivi: {
           per_stato: per,
           tasso_accettazione_percentuale: decisi ? Math.round(((per.accettato?.n ?? 0) / decisi) * 100) : null,
-          valore_in_attesa: per.inviato?.totale ?? 0,
+          valore_in_attesa: valoreInAttesa,
           lavori_acquisiti_per_fonte: perFonte.map((r) => ({ fonte: fonteLabel(r.fonte), lavori: r.lavori, valore: r.valore })),
         },
         netto_forfettario: {
@@ -876,12 +909,12 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ cerca }) => {
       await preparaArchivio();
-      const q = cerca ? `%${cerca}%` : null;
+      const q = motivoCerca(cerca);
       const rows = await sql`
         SELECT c.id, c.nome, c.azienda, c.email, c.telefono, c.piva, c.portale_attivo, c.fonte,
           (SELECT count(*)::int FROM preventivi p WHERE p.cliente_id = c.id) AS preventivi,
-          (SELECT count(*)::int FROM fatture f WHERE f.cliente_id = c.id) AS fatture,
-          (SELECT coalesce(sum(f.importo), 0)::float8 FROM fatture f WHERE f.cliente_id = c.id) AS fatturato
+          (SELECT count(*)::int FROM fatture f WHERE ${fattureDelCliente()}) AS fatture,
+          (SELECT coalesce(sum(f.importo), 0)::float8 FROM fatture f WHERE ${fattureDelCliente()}) AS fatturato
         FROM clienti c
         WHERE ${q}::text IS NULL OR c.nome ILIKE ${q} OR c.azienda ILIKE ${q} OR c.email ILIKE ${q}
         ORDER BY c.nome
@@ -931,6 +964,8 @@ export function registraStrumenti(server: McpServer) {
       const q = cerca?.toLowerCase();
       const righe = calcolaListino(oss, azioni, { soloSvolti: solo_svolti, fonti: [...FONTE_IDS] })
         .filter((r) => !q || r.azione.nome.toLowerCase().includes(q) || (r.azione.categoria ?? '').toLowerCase().includes(q))
+        // Con solo_svolti un'azione senza voci svolte non compare (decisione di Mauro P11); senza, compare.
+        .filter((r) => !solo_svolti || r.per_fonte.tutte !== null)
         .map((r) => ({
           azione_id: r.azione.id,
           azione: r.azione.nome,
@@ -1008,8 +1043,9 @@ export function registraStrumenti(server: McpServer) {
       try {
         let id = azione_id ?? null;
         if (azione_id === undefined) {
-          if (!azione_nome) return errore('Indica azione_id oppure azione_nome');
-          id = (await creaAzione({ nome: azione_nome, categoria, unita })).id;
+          if (!azione_nome?.trim()) return errore('Indica azione_id oppure azione_nome');
+          // Un'azione con lo stesso nome (a meno di maiuscole e spazi) si usa; altrimenti si crea.
+          id = (await azionePerNome(azione_nome))?.id ?? (await creaAzione({ nome: azione_nome, categoria, unita })).id;
         }
         const n = await classificaVoci(descrizioni, id);
         return testo({ classificate: n, azione_id: id });
@@ -1049,23 +1085,28 @@ export function registraStrumenti(server: McpServer) {
   const scrive = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
   const oreSchema = z
     .union([z.number().positive(), z.string()])
-    .describe('Durata: numero di ore (1.5) oppure testo "1:30", "90m", "2h"');
+    .describe('Durata: numero di ore (1.5) oppure testo "1:30" (ore:minuti), "1,5", "45m"');
 
-  const riepilogoCanone = async (cid: number) => {
-    const dati = await datiCanone(cid);
+  /** Riepilogo del canone: del mese corrente oppure, con `giorno`, del mese di quel giorno (O57). */
+  const riepilogoCanone = async (cid: number, giorno?: string) => {
+    await verificaCliente(cid);
+    const oggi = oggiRoma();
+    const dati = await datiCanone(cid, giorno && giorno > oggi ? giorno : oggi);
+    const mese = (giorno ?? oggi).slice(0, 7);
+    const corrente = dati.mesi.find((m) => m.mese === mese) ?? null;
     const fmt = (m: number) => ({ minuti: m, testo: fmtMinuti(m) });
     return {
       canone: dati.canone,
-      mese_corrente: dati.corrente && {
-        mese: dati.corrente.mese,
-        incluse: fmt(dati.corrente.incluse),
-        riportate: fmt(dati.corrente.riportate),
-        usate: fmt(dati.corrente.usate),
-        rimaste: fmt(dati.corrente.rimaste),
-        extra: fmt(dati.corrente.extra),
-        costo_extra: dati.corrente.costo_extra,
-        fuori_canone: fmt(dati.corrente.fuori_canone),
-        scadono_a_fine_mese: fmt(dati.corrente.scadono),
+      mese_corrente: corrente && {
+        mese: corrente.mese,
+        incluse: fmt(corrente.incluse),
+        riportate: fmt(corrente.riportate),
+        usate: fmt(corrente.usate),
+        rimaste: fmt(corrente.rimaste),
+        extra: fmt(corrente.extra),
+        costo_extra: corrente.costo_extra,
+        fuori_canone: fmt(corrente.fuori_canone),
+        scadono_a_fine_mese: fmt(corrente.scadono),
       },
       mesi: dati.mesi,
       interventi_recenti: dati.interventi.slice(0, 30),
@@ -1143,14 +1184,14 @@ export function registraStrumenti(server: McpServer) {
       }),
       annotations: scrive,
     },
-    async ({ cliente_id, ore, completa_richiesta, ...i }) =>
+    async ({ cliente_id, ore, ...i }) =>
       conErrore(async () => {
         const minuti = parseOre(ore);
-        if (!minuti) throw new ErroreCanone(`Durata non valida: ${ore}`);
+        if (!minuti) throw new ErroreCanone(`Durata non valida: ${ore} (usa ore:minuti, es. 1:30, oppure 1,5)`);
         const intervento = await registraIntervento(cliente_id, { ...i, minuti });
-        if (completa_richiesta && i.richiesta_id) await impostaStatoRichiesta(cliente_id, i.richiesta_id, 'completata');
-        const r = await riepilogoCanone(cliente_id);
-        return { intervento, mese_corrente: r.mese_corrente };
+        // Il riepilogo è quello del mese dell'intervento (O57); senza canone canone è null (O58).
+        const r = await riepilogoCanone(cliente_id, intervento.data);
+        return { intervento, canone: r.canone, mese_corrente: r.mese_corrente };
       })
   );
 
@@ -1164,8 +1205,7 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ cliente_id, id }) =>
       conErrore(async () => {
-        await eliminaIntervento(cliente_id, id);
-        return { eliminato: id };
+        return { eliminato: await eliminaIntervento(cliente_id, id) };
       })
   );
 
@@ -1210,8 +1250,7 @@ export function registraStrumenti(server: McpServer) {
     },
     async ({ cliente_id, id }) =>
       conErrore(async () => {
-        await eliminaLavoro(cliente_id, id);
-        return { eliminato: id };
+        return { eliminato: await eliminaLavoro(cliente_id, id) };
       })
   );
 
@@ -1234,6 +1273,7 @@ export function registraStrumenti(server: McpServer) {
     async ({ cliente_id, id, ...s }) =>
       conErrore(async () => {
         const r = await stimaRichiesta(cliente_id, id, s);
+        // Non lancia: senza email valida o con Resend giù la richiesta resta stimata (O61, O62).
         await notificaStima(cliente_id, r);
         return r;
       })

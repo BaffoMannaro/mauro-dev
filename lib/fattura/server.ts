@@ -36,6 +36,10 @@ export const archivioSelect = () => sql`
          to_char(pagata_il, 'YYYY-MM-DD') AS pagata_il,
          cliente_id, cliente_nome, cliente_piva, con_logo, xml, preventivo_id, intestatario_id,
          (SELECT oggetto FROM preventivi p WHERE p.id = fatture.preventivo_id) AS preventivo_oggetto,
+         -- Della scheda secondo E27–E28 (S10): cliente_id, oppure la società legata a una scheda.
+         (cliente_id IS NOT NULL OR EXISTS (
+           SELECT 1 FROM intestatari i WHERE i.id = fatture.intestatario_id AND i.cliente_id IS NOT NULL
+         )) AS cliente_collegato,
          ${incassatoSql()} AS incassato,
          GREATEST(0, COALESCE(importo, 0)::float8 - ${incassatoSql()}) AS residuo,
          ${pagamentiJson()} AS pagamenti
@@ -106,6 +110,9 @@ export async function upsertIntestatario(f: Fattura): Promise<{ id: number; clie
 // ─── Pagamenti ────────────────────────────────────────────────
 
 export class ErrorePagamento extends Error {}
+
+/** Fattura che non si può salvare così (preventivo inesistente, totale sotto i pagamenti): nulla cambia. */
+export class ErroreFattura extends Error {}
 
 export interface StatoPagamenti {
   fattura: { id: number; numero: string | null; cliente: string | null; data: string | null; preventivo_id: number | null };
@@ -268,6 +275,23 @@ export async function preparaArchivio() {
  * alla società, poi per P.IVA o codice fiscale in anagrafica clienti.
  */
 export async function salvaFattura(f: Fattura, xml: string, conLogo: boolean, preventivoId?: number | null) {
+  const anno = Number(f.data.slice(0, 4));
+  // Controlli prima di scrivere qualunque cosa: se uno non passa, nulla cambia.
+  if (preventivoId != null) {
+    const [p] = await sql`SELECT id FROM preventivi WHERE id = ${preventivoId}`;
+    if (!p) throw new ErroreFattura(`Preventivo ${preventivoId} non trovato`);
+  }
+  const [esistente] = await sql`
+    SELECT f.id, COALESCE((SELECT sum(pf.importo) FROM pagamenti_fattura pf WHERE pf.fattura_id = f.id), 0)::bigint AS pagato_cent
+    FROM fatture f WHERE f.numero = ${f.numero} AND f.anno = ${anno} AND f.xml IS NOT NULL
+  `;
+  if (esistente && Number(esistente.pagato_cent) > inCentesimi(f.totaleDocumento)) {
+    throw new ErroreFattura(
+      `Il nuovo totale (${f.totaleDocumento} €) è sotto i pagamenti già registrati (${inEuro(Number(esistente.pagato_cent))} €): ` +
+        'togli prima i pagamenti in eccesso.'
+    );
+  }
+
   const intestatario = await upsertIntestatario(f);
 
   let clienteId = intestatario.cliente_id;
@@ -286,7 +310,6 @@ export async function salvaFattura(f: Fattura, xml: string, conLogo: boolean, pr
     }
   }
 
-  const anno = Number(f.data.slice(0, 4));
   const imponibile = f.linee.reduce((s, l) => s + l.prezzoTotale, 0);
   const contributo = f.casse.reduce((s, c) => s + c.importo, 0);
 
@@ -338,13 +361,16 @@ export async function collegaPreventivo(fatturaId: number, preventivoId: number 
     if (!p) throw new Error(`Preventivo ${preventivoId} non trovato`);
 
     await sql`
-      UPDATE fatture SET preventivo_id = ${preventivoId}, cliente_id = COALESCE(cliente_id, ${p.cliente_id}), updated_at = NOW()
+      UPDATE fatture SET preventivo_id = ${preventivoId}, cliente_id = COALESCE(cliente_id, ${p.cliente_id}),
+        collegata_at = NOW(), updated_at = NOW()
       WHERE id = ${fatturaId}
     `;
-    // Un preventivo fatturato è stato di fatto accettato.
+    // Un preventivo fatturato è stato di fatto accettato (anche se scaduto): si scrive la data
+    // dell'accettazione, nessuna email, firmatario vuoto. Negli altri stati resta com'è.
     await sql`
       UPDATE preventivi SET
         cliente_id = COALESCE(cliente_id, ${f.cliente_id}),
+        accettato_at = CASE WHEN stato = 'inviato' THEN NOW() ELSE accettato_at END,
         stato = CASE WHEN stato = 'inviato' THEN 'accettato' ELSE stato END,
         updated_at = NOW()
       WHERE id = ${preventivoId}
@@ -355,50 +381,62 @@ export async function collegaPreventivo(fatturaId: number, preventivoId: number 
     }
     await sincronizzaPreventivo(preventivoId);
   } else {
-    await sql`UPDATE fatture SET preventivo_id = NULL, updated_at = NOW() WHERE id = ${fatturaId}`;
+    await sql`UPDATE fatture SET preventivo_id = NULL, collegata_at = NULL, updated_at = NOW() WHERE id = ${fatturaId}`;
   }
 
   if (f.preventivo_id && f.preventivo_id !== preventivoId) await sincronizzaPreventivo(f.preventivo_id);
 }
 
-/** Aggiorna società e P.IVA del preventivo con quelle delle fatture collegate. */
+/**
+ * Aggiorna società e P.IVA del preventivo con quelle delle fatture collegate: con più fatture
+ * vale l'ultima collegata (decisione di Mauro, O32). Senza fatture resta l'ultima società nota.
+ */
 export async function sincronizzaPreventivo(preventivoId: number) {
   await sincronizzaTranche(preventivoId);
-  const intestatari = await sql`
-    SELECT i.id, i.denominazione, i.piva, i.codice_fiscale, i.indirizzo, i.localita,
-           i.codice_destinatario, i.pec, min(f.data) AS prima, sum(f.importo)::float8 AS fatturato
-    FROM fatture f JOIN intestatari i ON i.id = f.intestatario_id
+  const collegate = await sql`
+    SELECT f.id, f.intestatario_id AS iid, COALESCE(i.denominazione, f.cliente_nome) AS denominazione,
+           COALESCE(NULLIF(i.piva, ''), NULLIF(f.cliente_piva, ''), i.codice_fiscale) AS piva,
+           i.codice_fiscale, i.indirizzo, i.localita, i.codice_destinatario, i.pec,
+           f.importo::float8 AS importo
+    FROM fatture f LEFT JOIN intestatari i ON i.id = f.intestatario_id
     WHERE f.preventivo_id = ${preventivoId}
-    GROUP BY i.id ORDER BY prima, i.id
+    ORDER BY f.collegata_at DESC NULLS LAST, f.id DESC
   `;
   const [p] = await sql`SELECT meta FROM preventivi WHERE id = ${preventivoId}`;
   if (!p) return;
   const meta = { ...(p.meta ?? {}) };
 
-  if (intestatari.length === 0) {
+  if (collegate.length === 0) {
     // Nessuna fattura collegata: resta l'ultima società nota, tolgo solo l'elenco.
     delete meta.intestatari;
     await sql`UPDATE preventivi SET meta = ${JSON.stringify(meta)}, updated_at = NOW() WHERE id = ${preventivoId}`;
     return;
   }
 
-  const azienda = intestatari.map((i) => i.denominazione).join(' · ');
-  const piva = intestatari.map((i) => i.piva || i.codice_fiscale).filter(Boolean).join(' · ') || undefined;
-  meta.cliente = { ...(meta.cliente ?? {}), azienda, piva };
-  meta.intestatari = intestatari.map((i) => ({
-    id: i.id,
-    denominazione: i.denominazione,
-    piva: i.piva,
-    codice_fiscale: i.codice_fiscale,
-    indirizzo: i.indirizzo,
-    localita: i.localita,
-    codice_destinatario: i.codice_destinatario,
-    pec: i.pec,
-    fatturato: i.fatturato,
-  }));
+  const ultima = collegate[0];
+  const azienda = ultima.denominazione ?? null;
+  const piva = ultima.piva ?? undefined;
+  // Società e P.IVA sono quelle dell'ultima fattura collegata (O32): togliendo l'ultima si torna a quella di prima
+  // (S22, T11), e una P.IVA che quella fattura non ha non resta dalla fattura tolta.
+  meta.cliente = { ...(meta.cliente ?? {}), ...(azienda && { azienda }) };
+  if (piva) meta.cliente.piva = piva;
+  else delete meta.cliente.piva;
+
+  // Elenco delle società delle fatture collegate (una volta ciascuna), con il fatturato.
+  const societa = new Map<string, Record<string, unknown>>();
+  for (const f of [...collegate].reverse()) {
+    const k = f.iid != null ? `i${f.iid}` : `n${f.denominazione}|${f.piva}`;
+    const s = societa.get(k) ?? {
+      id: f.iid, denominazione: f.denominazione, piva: f.piva, codice_fiscale: f.codice_fiscale,
+      indirizzo: f.indirizzo, localita: f.localita, codice_destinatario: f.codice_destinatario, pec: f.pec, fatturato: 0,
+    };
+    s.fatturato = Math.round(((s.fatturato as number) + (f.importo ?? 0)) * 100) / 100;
+    societa.set(k, s);
+  }
+  meta.intestatari = [...societa.values()];
 
   await sql`
-    UPDATE preventivi SET cliente_azienda = ${azienda}, meta = ${JSON.stringify(meta)}, updated_at = NOW()
+    UPDATE preventivi SET cliente_azienda = COALESCE(${azienda}, cliente_azienda), meta = ${JSON.stringify(meta)}, updated_at = NOW()
     WHERE id = ${preventivoId}
   `;
 }

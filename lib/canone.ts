@@ -2,6 +2,7 @@ import sql from './db';
 import { unaVolta } from './una-volta';
 import { ensureFattureXmlSchema } from './schema';
 import { calcolaMesi, fmtMinuti, meseDi, nomeMese, type MeseCanone } from './canone-calcolo';
+import { oggiRoma } from './scadenza';
 
 // Canone ore mensile di un cliente: canone, registro interventi, lavori (timeline) e richieste.
 // La pagina cliente è /canone su area.maurodev.it; Mauro registra le ore dal gestionale o via MCP.
@@ -86,7 +87,45 @@ export type StatoLavoro = (typeof STATI_LAVORO)[number];
 export const STATI_RICHIESTA = ['nuova', 'stimata', 'approvata', 'rifiutata', 'completata'] as const;
 export type StatoRichiesta = (typeof STATI_RICHIESTA)[number];
 
-export class ErroreCanone extends Error {}
+/** Errore con un messaggio per l'utente; `status` 404 quando l'elemento non c'è (o è di un altro cliente). */
+export class ErroreCanone extends Error {
+  constructor(messaggio: string, readonly status = 400) {
+    super(messaggio);
+  }
+}
+
+/** 'AAAA-MM-GG' di un giorno che esiste. */
+export function dataValida(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const x = new Date(`${v}T12:00:00Z`);
+  return !Number.isNaN(x.getTime()) && x.toISOString().slice(0, 10) === v;
+}
+
+const dataONull = (v: unknown, campo: string) => {
+  if (v === undefined || v === null || v === '') return null;
+  if (!dataValida(v)) throw new ErroreCanone(`${campo}: data non valida (AAAA-MM-GG)`);
+  return v;
+};
+
+const testoONull = (v: string | null | undefined) => (v == null ? null : v.trim() || null);
+
+/** La scheda esiste? Altrimenti ErroreCanone 404. */
+export async function verificaCliente(clienteId: number) {
+  const [c] = await sql`SELECT id FROM clienti WHERE id = ${clienteId}`;
+  if (!c) throw new ErroreCanone(`Cliente ${clienteId} non trovato`, 404);
+}
+
+/** Richiesta e lavoro collegati devono essere di questo cliente (R19). */
+async function verificaCollegati(clienteId: number, richiestaId?: number | null, lavoroId?: number | null) {
+  if (richiestaId != null) {
+    const [r] = await sql`SELECT id FROM richieste WHERE id = ${richiestaId} AND cliente_id = ${clienteId}`;
+    if (!r) throw new ErroreCanone(`Richiesta ${richiestaId} non trovata`, 404);
+  }
+  if (lavoroId != null) {
+    const [l] = await sql`SELECT id FROM lavori WHERE id = ${lavoroId} AND cliente_id = ${clienteId}`;
+    if (!l) throw new ErroreCanone(`Lavoro ${lavoroId} non trovato`, 404);
+  }
+}
 
 const d = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v ? String(v).slice(0, 10) : null);
 const n = (v: unknown) => (v == null ? null : Number(v));
@@ -163,6 +202,10 @@ export async function leggiCanone(clienteId: number): Promise<Canone | null> {
   return r ? aCanone(r) : null;
 }
 
+/**
+ * Crea il canone del cliente o modifica quello che c'è (uno per cliente, R37).
+ * In modifica i campi non passati restano com'erano (O53); in creazione riporto_mesi vale 1.
+ */
 export async function impostaCanone(
   clienteId: number,
   c: {
@@ -177,17 +220,30 @@ export async function impostaCanone(
   }
 ) {
   await ensureCanoneSchema();
-  if (!(c.ore_mese > 0)) throw new ErroreCanone('Le ore al mese devono essere più di zero');
-  if (!/^\d{4}-\d{2}/.test(c.inizio)) throw new ErroreCanone('Data di inizio non valida (YYYY-MM-DD)');
+  if (typeof c.ore_mese !== 'number' || !Number.isFinite(c.ore_mese) || !(c.ore_mese > 0))
+    throw new ErroreCanone('Le ore al mese devono essere più di zero');
+  for (const [k, v] of [['prezzo_mese', c.prezzo_mese], ['tariffa_extra', c.tariffa_extra]] as const)
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new ErroreCanone(`${k}: serve un numero non negativo`);
+  if (!dataValida(c.inizio)) throw new ErroreCanone('Data di inizio non valida (AAAA-MM-GG)');
+  const fine = c.fine === undefined ? undefined : dataONull(c.fine, 'fine');
+  if (fine && fine < c.inizio) throw new ErroreCanone('La fine è prima dell’inizio');
+  if (c.riporto_mesi !== undefined && !(Number.isInteger(c.riporto_mesi) && c.riporto_mesi >= 0 && c.riporto_mesi <= 12))
+    throw new ErroreCanone('riporto_mesi va da 0 a 12');
+  if (c.siti !== undefined && !(Array.isArray(c.siti) && c.siti.every((x) => typeof x === 'string')))
+    throw new ErroreCanone('siti: serve un elenco di testi');
+  const siti = c.siti?.map((x) => x.trim()).filter(Boolean);
+  await verificaCliente(clienteId);
   const inizio = `${meseDi(c.inizio)}-01`;
   const [r] = await sql`
     INSERT INTO canoni (cliente_id, ore_mese, prezzo_mese, tariffa_extra, inizio, fine, riporto_mesi, siti, note)
-    VALUES (${clienteId}, ${c.ore_mese}, ${c.prezzo_mese}, ${c.tariffa_extra}, ${inizio}, ${c.fine ?? null},
-            ${c.riporto_mesi ?? 1}, ${c.siti ?? []}, ${c.note ?? null})
+    VALUES (${clienteId}, ${c.ore_mese}, ${c.prezzo_mese}, ${c.tariffa_extra}, ${inizio}, ${fine ?? null},
+            ${c.riporto_mesi ?? 1}, ${siti ?? []}, ${c.note === undefined ? null : testoONull(c.note)})
     ON CONFLICT (cliente_id) DO UPDATE SET
       ore_mese = EXCLUDED.ore_mese, prezzo_mese = EXCLUDED.prezzo_mese, tariffa_extra = EXCLUDED.tariffa_extra,
-      inizio = EXCLUDED.inizio, fine = EXCLUDED.fine, riporto_mesi = EXCLUDED.riporto_mesi,
-      siti = CASE WHEN ${c.siti === undefined} THEN canoni.siti ELSE EXCLUDED.siti END,
+      inizio = EXCLUDED.inizio,
+      fine = CASE WHEN ${fine === undefined} THEN canoni.fine ELSE EXCLUDED.fine END,
+      riporto_mesi = CASE WHEN ${c.riporto_mesi === undefined} THEN canoni.riporto_mesi ELSE EXCLUDED.riporto_mesi END,
+      siti = CASE WHEN ${siti === undefined} THEN canoni.siti ELSE EXCLUDED.siti END,
       note = CASE WHEN ${c.note === undefined} THEN canoni.note ELSE EXCLUDED.note END,
       updated_at = NOW()
     RETURNING *
@@ -197,6 +253,10 @@ export async function impostaCanone(
 
 // ── Interventi ──
 
+/**
+ * Registra un intervento. Anche senza canone (O58). Richiesta e lavoro collegati devono essere del cliente (R19);
+ * con `completa_richiesta` la richiesta diventa completata nella stessa istruzione.
+ */
 export async function registraIntervento(
   clienteId: number,
   i: {
@@ -208,17 +268,29 @@ export async function registraIntervento(
     fuori_canone?: boolean;
     richiesta_id?: number | null;
     lavoro_id?: number | null;
+    completa_richiesta?: boolean;
   }
 ): Promise<Intervento> {
   await ensureCanoneSchema();
-  if (!(i.minuti > 0)) throw new ErroreCanone('La durata deve essere più di zero');
-  if (!i.descrizione?.trim()) throw new ErroreCanone('Manca la descrizione');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(i.data)) throw new ErroreCanone('Data non valida (YYYY-MM-DD)');
+  if (!(typeof i.minuti === 'number' && i.minuti > 0)) throw new ErroreCanone('La durata deve essere più di zero');
+  if (typeof i.descrizione !== 'string' || !i.descrizione.trim()) throw new ErroreCanone('Manca la descrizione');
+  if (!dataValida(i.data)) throw new ErroreCanone('Data non valida (AAAA-MM-GG)');
+  if (i.completa_richiesta && i.richiesta_id == null) throw new ErroreCanone('Per completare una richiesta serve richiesta_id');
+  await verificaCliente(clienteId);
+  await verificaCollegati(clienteId, i.richiesta_id, i.lavoro_id);
+  const completa = !!(i.completa_richiesta && i.richiesta_id != null);
   const [r] = await sql`
-    INSERT INTO interventi (cliente_id, data, sito, descrizione, minuti, richiesto_da, fuori_canone, richiesta_id, lavoro_id)
-    VALUES (${clienteId}, ${i.data}, ${i.sito || null}, ${i.descrizione.trim()}, ${Math.round(i.minuti)},
-            ${i.richiesto_da || null}, ${!!i.fuori_canone}, ${i.richiesta_id ?? null}, ${i.lavoro_id ?? null})
-    RETURNING *
+    WITH nuovo AS (
+      INSERT INTO interventi (cliente_id, data, sito, descrizione, minuti, richiesto_da, fuori_canone, richiesta_id, lavoro_id)
+      VALUES (${clienteId}, ${i.data}, ${testoONull(i.sito)}, ${i.descrizione.trim()}, ${Math.round(i.minuti)},
+              ${testoONull(i.richiesto_da)}, ${!!i.fuori_canone}, ${i.richiesta_id ?? null}, ${i.lavoro_id ?? null})
+      RETURNING *
+    ), completata AS (
+      UPDATE richieste SET stato = 'completata', completata_il = NOW()
+      WHERE ${completa} AND id = ${i.richiesta_id ?? null} AND cliente_id = ${clienteId}
+      RETURNING id
+    )
+    SELECT * FROM nuovo
   `;
   return aIntervento(r);
 }
@@ -239,7 +311,8 @@ const aIntervento = (r: any): Intervento => ({
 export async function eliminaIntervento(clienteId: number, id: number) {
   await ensureCanoneSchema();
   const r = await sql`DELETE FROM interventi WHERE id = ${id} AND cliente_id = ${clienteId} RETURNING id`;
-  if (!r.length) throw new ErroreCanone(`Intervento ${id} non trovato`);
+  if (!r.length) throw new ErroreCanone(`Intervento ${id} non trovato`, 404);
+  return id;
 }
 
 export async function listaInterventi(clienteId: number): Promise<Intervento[]> {
@@ -250,6 +323,10 @@ export async function listaInterventi(clienteId: number): Promise<Intervento[]> 
 
 // ── Lavori (timeline) ──
 
+/**
+ * Senza id crea un lavoro (titolo obbligatorio, stato predefinito da_avviare); con id cambia solo i campi passati.
+ * Portato a completato senza completato_il: oggi (calendario di Roma); in un altro stato completato_il si svuota (O60).
+ */
 export async function salvaLavoro(
   clienteId: number,
   l: {
@@ -267,46 +344,70 @@ export async function salvaLavoro(
   }
 ) {
   await ensureCanoneSchema();
-  if (l.stato && !STATI_LAVORO.includes(l.stato)) throw new ErroreCanone(`Stato non valido: ${l.stato}`);
-  // Completato senza data: oggi.
-  const completato = l.stato === 'completato' && l.completato_il === undefined ? new Date().toISOString().slice(0, 10) : l.completato_il;
-  if (l.id == null) {
-    if (!l.titolo?.trim()) throw new ErroreCanone('Manca il titolo del lavoro');
+  if (l.stato !== undefined && !STATI_LAVORO.includes(l.stato)) throw new ErroreCanone(`Stato non valido: ${l.stato}`);
+  if (l.titolo !== undefined && (typeof l.titolo !== 'string' || !l.titolo.trim()))
+    throw new ErroreCanone('Manca il titolo del lavoro');
+  if (l.id == null && l.titolo === undefined) throw new ErroreCanone('Manca il titolo del lavoro');
+  const inizio = l.inizio === undefined ? undefined : dataONull(l.inizio, 'inizio');
+  const consegna = l.consegna_prevista === undefined ? undefined : dataONull(l.consegna_prevista, 'consegna_prevista');
+  const completatoIl = l.completato_il === undefined ? undefined : dataONull(l.completato_il, 'completato_il');
+  if (l.ore_stimate != null && !(typeof l.ore_stimate === 'number' && Number.isFinite(l.ore_stimate) && l.ore_stimate >= 0))
+    throw new ErroreCanone('ore_stimate: serve un numero non negativo');
+  await verificaCliente(clienteId);
+  if (l.preventivo_id != null) {
+    const [p] = await sql`SELECT id FROM preventivi WHERE id = ${l.preventivo_id}`;
+    if (!p) throw new ErroreCanone(`Preventivo ${l.preventivo_id} non trovato`, 404);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let vecchio: any = null;
+  if (l.id != null) {
+    [vecchio] = await sql`SELECT * FROM lavori WHERE id = ${l.id} AND cliente_id = ${clienteId}`;
+    if (!vecchio) throw new ErroreCanone(`Lavoro ${l.id} non trovato`, 404);
+  }
+  const v = <T,>(nuovo: T | undefined, prima: T) => (nuovo === undefined ? prima : nuovo);
+  const stato: StatoLavoro = v(l.stato, (vecchio?.stato as StatoLavoro) ?? 'da_avviare');
+  const completatoPrima = vecchio ? d(vecchio.completato_il) : null;
+  const completato =
+    stato !== 'completato' ? null : (completatoIl ?? (completatoIl === null ? oggiRoma() : completatoPrima ?? oggiRoma()));
+
+  if (!vecchio) {
     const [r] = await sql`
       INSERT INTO lavori (cliente_id, preventivo_id, titolo, sito, stato, inizio, consegna_prevista, completato_il, ore_stimate, attesa_cliente, note)
-      VALUES (${clienteId}, ${l.preventivo_id ?? null}, ${l.titolo.trim()}, ${l.sito ?? null}, ${l.stato ?? 'da_avviare'},
-              ${l.inizio ?? null}, ${l.consegna_prevista ?? null}, ${completato ?? null}, ${l.ore_stimate ?? null},
-              ${l.attesa_cliente ?? null}, ${l.note ?? null})
+      VALUES (${clienteId}, ${l.preventivo_id ?? null}, ${l.titolo!.trim()}, ${testoONull(l.sito)}, ${stato},
+              ${inizio ?? null}, ${consegna ?? null}, ${completato}, ${l.ore_stimate ?? null},
+              ${testoONull(l.attesa_cliente)}, ${testoONull(l.note)})
       RETURNING id
     `;
     return r.id as number;
   }
-  const [vecchio] = await sql`SELECT * FROM lavori WHERE id = ${l.id} AND cliente_id = ${clienteId}`;
-  if (!vecchio) throw new ErroreCanone(`Lavoro ${l.id} non trovato`);
-  const v = <T,>(nuovo: T | undefined, prima: T) => (nuovo === undefined ? prima : nuovo);
   await sql`
     UPDATE lavori SET
-      titolo = ${v(l.titolo, vecchio.titolo)},
+      titolo = ${l.titolo === undefined ? vecchio.titolo : l.titolo.trim()},
       preventivo_id = ${v(l.preventivo_id, vecchio.preventivo_id)},
-      sito = ${v(l.sito, vecchio.sito)},
-      stato = ${v(l.stato, vecchio.stato)},
-      inizio = ${v(l.inizio, d(vecchio.inizio))},
-      consegna_prevista = ${v(l.consegna_prevista, d(vecchio.consegna_prevista))},
-      completato_il = ${v(completato, d(vecchio.completato_il))},
+      sito = ${l.sito === undefined ? vecchio.sito : testoONull(l.sito)},
+      stato = ${stato},
+      inizio = ${v(inizio, d(vecchio.inizio))},
+      consegna_prevista = ${v(consegna, d(vecchio.consegna_prevista))},
+      completato_il = ${completato},
       ore_stimate = ${v(l.ore_stimate, n(vecchio.ore_stimate))},
-      attesa_cliente = ${v(l.attesa_cliente, vecchio.attesa_cliente)},
-      note = ${v(l.note, vecchio.note)},
+      attesa_cliente = ${l.attesa_cliente === undefined ? vecchio.attesa_cliente : testoONull(l.attesa_cliente)},
+      note = ${l.note === undefined ? vecchio.note : testoONull(l.note)},
       updated_at = NOW()
-    WHERE id = ${l.id}
+    WHERE id = ${l.id!} AND cliente_id = ${clienteId}
   `;
-  return l.id;
+  return l.id!;
 }
 
 export async function eliminaLavoro(clienteId: number, id: number) {
   await ensureCanoneSchema();
-  const r = await sql`DELETE FROM lavori WHERE id = ${id} AND cliente_id = ${clienteId} RETURNING id`;
-  if (!r.length) throw new ErroreCanone(`Lavoro ${id} non trovato`);
-  await sql`UPDATE interventi SET lavoro_id = NULL WHERE lavoro_id = ${id}`;
+  const r = await sql`
+    WITH tolto AS (DELETE FROM lavori WHERE id = ${id} AND cliente_id = ${clienteId} RETURNING id),
+    sciolti AS (UPDATE interventi SET lavoro_id = NULL WHERE lavoro_id IN (SELECT id FROM tolto) RETURNING id)
+    SELECT id FROM tolto
+  `;
+  if (!r.length) throw new ErroreCanone(`Lavoro ${id} non trovato`, 404);
+  return id;
 }
 
 export async function listaLavori(clienteId: number): Promise<Lavoro[]> {
@@ -373,14 +474,20 @@ export async function stimaRichiesta(
   s: { ore_stimate: number; risposta?: string | null; consegna_prevista?: string | null }
 ) {
   await ensureCanoneSchema();
-  if (!(s.ore_stimate > 0)) throw new ErroreCanone('La stima deve essere più di zero');
+  if (!(typeof s.ore_stimate === 'number' && Number.isFinite(s.ore_stimate) && s.ore_stimate > 0))
+    throw new ErroreCanone('La stima deve essere più di zero');
+  const consegna = dataONull(s.consegna_prevista, 'consegna_prevista');
+  const [prima] = await sql`SELECT stato FROM richieste WHERE id = ${id} AND cliente_id = ${clienteId}`;
+  if (!prima) throw new ErroreCanone(`Richiesta ${id} non trovata`, 404);
+  if (prima.stato !== 'nuova' && prima.stato !== 'stimata')
+    throw new ErroreCanone(`La richiesta ${id} è già ${prima.stato}: non si può stimare di nuovo`);
   const [r] = await sql`
-    UPDATE richieste SET stato = 'stimata', ore_stimate = ${s.ore_stimate}, risposta = ${s.risposta ?? null},
-      consegna_prevista = ${s.consegna_prevista ?? null}, stimata_il = NOW()
+    UPDATE richieste SET stato = 'stimata', ore_stimate = ${s.ore_stimate}, risposta = ${testoONull(s.risposta)},
+      consegna_prevista = ${consegna}, stimata_il = NOW()
     WHERE id = ${id} AND cliente_id = ${clienteId} AND stato IN ('nuova', 'stimata')
     RETURNING *
   `;
-  if (!r) throw new ErroreCanone(`Richiesta ${id} non trovata o già decisa`);
+  if (!r) throw new ErroreCanone(`Richiesta ${id} non trovata o già decisa`, 409);
   return aRichiesta(r);
 }
 
@@ -408,7 +515,7 @@ export async function impostaStatoRichiesta(clienteId: number, id: number, stato
     WHERE id = ${id} AND cliente_id = ${clienteId}
     RETURNING *
   `;
-  if (!r) throw new ErroreCanone(`Richiesta ${id} non trovata`);
+  if (!r) throw new ErroreCanone(`Richiesta ${id} non trovata`, 404);
   return aRichiesta(r);
 }
 
@@ -481,7 +588,8 @@ export async function pagamentiInScadenza(clienteId: number, canone: Canone | nu
 
 // ── Tutto per la pagina ──
 
-export async function datiCanone(clienteId: number, oggi = new Date().toISOString().slice(0, 10)) {
+/** Tutto il canone del cliente; `oggi` sul calendario di Roma (P14). */
+export async function datiCanone(clienteId: number, oggi = oggiRoma()) {
   const canone = await leggiCanone(clienteId);
   const interventi = await listaInterventi(clienteId);
   const mesi = canone ? calcolaMesi(canone, interventi, oggi) : [];

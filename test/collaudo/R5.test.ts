@@ -286,7 +286,7 @@ describe('R5 · solo Mauro riapre', () => {
 
   it('R5 #23 reset con solo { aperture: true }: aperture_cancellate è il numero esatto (3) e la scadenza resta com\'era', async () => {
     const p = await nuovoPreventivo((await nuovaScheda()).id);
-    // creato 20 giorni fa, scade fra 5: se la scadenza venisse spostata diventerebbe oggi + 25
+    // creato 20 giorni fa, scade fra 5: se la scadenza venisse spostata diventerebbe oggi + 15 (durata 25 tagliata, P1)
     await sql`UPDATE preventivi SET created_at = ${`${giorno(-20)}T12:00:00Z`}::timestamptz, scadenza = ${giorno(5)} WHERE id = ${p.id}`;
     expect((await accettaLink(p.token)).status).toBe(200);
     await sql`INSERT INTO preventivi_visite (preventivo_id, visita_id)

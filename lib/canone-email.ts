@@ -11,6 +11,8 @@ const ore = (n: number | null) => (n == null ? '' : `${String(n).replace('.', ',
 const giorno = (d: string | null) =>
   d ? new Date(`${d}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
+const EMAIL_VALIDA = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+
 async function cliente(cid: number) {
   const [c] = await sql`SELECT id, nome, azienda, email FROM clienti WHERE id = ${cid}`;
   return c as { id: number; nome: string; azienda: string | null; email: string | null } | undefined;
@@ -54,7 +56,10 @@ export async function notificaNuovaRichiesta(cid: number, r: Richiesta) {
 /** Stima inviata: avviso al cliente, che la approva dalla pagina. */
 export async function notificaStima(cid: number, r: Richiesta) {
   const c = await cliente(cid);
-  if (!c?.email) return;
+  // Scheda senza email valida: nessuna email e nessun errore (decisione di Mauro O61).
+  const email = c?.email?.trim();
+  if (!c || !email || !EMAIL_VALIDA.test(email)) return;
+  c.email = email;
   const link = `${AREA_URL}/portale`;
   await invia(
     {

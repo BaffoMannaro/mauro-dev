@@ -334,11 +334,11 @@ describe('R9 · stato valido (casi nascosti)', () => {
   });
 
   // Quarto giro (risposte G3 e G4): «inviato» a mano sposta la scadenza come il reset e svuota anche IP, browser e conferma.
-  it('R9 #29 «inviato» a mano su un rifiutato scaduto da 30 giorni (durata 30): scadenza a oggi + 30 e il cliente può accettare dal link', async () => {
+  it('R9 #29 «inviato» a mano su un rifiutato scaduto da 30 giorni (durata 30): scadenza a oggi + 15 (durata tagliata, P1) e il cliente può accettare dal link', async () => {
     const p = await nuovoPreventivo();
     await sql`UPDATE preventivi SET created_at = ${creatoFa(60)}::timestamptz, scadenza = ${giorno(-30)},
       stato = 'rifiutato', rifiutato_at = NOW() - interval '35 days' WHERE id = ${p.id}`;
-    const attesa = piuGiorni(oggiRoma(), 30);
+    const attesa = piuGiorni(oggiRoma(), 15);
     expect((await modifica(p.id, { stato: 'inviato' }))?.status).toBe(200);
     expect(await scadenzaTesto(p.id)).toBe(attesa);
     const r = await accettaLink(p.token);

@@ -2,9 +2,8 @@
 //
 // Regole (accordo con il cliente):
 // - ogni mese il canone dà `ore_mese` ore;
-// - le ore non usate passano al mese dopo e valgono solo per quel mese (riporto_mesi = 1),
-//   poi scadono;
-// - le ore usate consumano prima quelle riportate (scadono prima), poi quelle del mese;
+// - le ore non usate valgono nei `riporto_mesi` mesi dopo (predefinito 1, 0 = nessun riporto), poi scadono;
+// - le ore usate consumano prima quelle riportate, dalle più vecchie (scadono prima), poi quelle del mese;
 // - oltre il disponibile le ore sono extra, a tariffa piena.
 // Tutto in minuti interi per evitare errori di arrotondamento.
 
@@ -61,7 +60,7 @@ export function calcolaMesi(canone: CanoneBase, interventi: InterventoBase[], og
   if (canone.fine && meseDi(canone.fine) < ultimo) ultimo = meseDi(canone.fine);
   if (ultimo < primo) return [];
 
-  const durata = Math.max(1, canone.riporto_mesi ?? 1);
+  const durata = Math.max(0, Math.min(12, Math.round(canone.riporto_mesi ?? 1)));
   const inclusePerMese = Math.round(canone.ore_mese * 60);
 
   const usatePerMese = new Map<string, number>();
@@ -98,8 +97,9 @@ export function calcolaMesi(canone: CanoneBase, interventi: InterventoBase[], og
     lottoMese.minuti -= daIncluse;
     resto -= daIncluse;
 
-    const scadono = lotti.filter((l) => l.valido_fino === mese).reduce((s, l) => s + l.minuti, 0);
     lotti.push(lottoMese);
+    // Scadono a fine mese i minuti dei lotti che valgono fino a questo mese (con riporto 0 anche quelli del mese).
+    const scadono = lotti.filter((l) => l.valido_fino === mese).reduce((s, l) => s + l.minuti, 0);
     const rimaste = lotti.reduce((s, l) => s + l.minuti, 0);
 
     out.push({
@@ -137,13 +137,26 @@ export function nomeMese(mese: string) {
   return `${MESI[m - 1]} ${a}`;
 }
 
-/** Accetta "1:30", "1.5", "1,5", "90m", "2h": restituisce minuti. */
+/**
+ * Durata in minuti (decisioni di Mauro O56, O68, P17):
+ * - numero (strumento MCP): ore, più di zero;
+ * - "ore:minuti" con minuti da 0 a 59 ("1:30" = 90 minuti);
+ * - "1,5" o "1.5" = ore decimali; "90" = 90 ore (un numero senza due punti sono ore);
+ * - "45m" e "2h" (scorciatoie della pagina).
+ * Nessun segno, niente durate a zero: tutto il resto è null (non valido).
+ */
 export function parseOre(v: string | number): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v * 60) : null;
-  const s = v.trim().toLowerCase().replace(',', '.');
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || v <= 0) return null;
+    const m = Math.round(v * 60);
+    return m > 0 ? m : null;
+  }
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase();
   let m: RegExpMatchArray | null;
-  if ((m = s.match(/^(\d+):(\d{1,2})$/))) return Number(m[1]) * 60 + Number(m[2]) || null;
-  if ((m = s.match(/^(\d+)\s*m(in)?$/))) return Number(m[1]) || null;
-  if ((m = s.match(/^(\d+(?:\.\d+)?)\s*h?$/))) return Math.round(Number(m[1]) * 60) || null;
-  return null;
+  let minuti: number | null = null;
+  if ((m = s.match(/^(\d{1,4}):([0-5]?\d)$/))) minuti = Number(m[1]) * 60 + Number(m[2]);
+  else if ((m = s.match(/^(\d{1,4})\s*m(in)?$/))) minuti = Number(m[1]);
+  else if ((m = s.match(/^(\d{1,4}(?:[.,]\d+)?)\s*h?$/))) minuti = Math.round(Number(m[1].replace(',', '.')) * 60);
+  return minuti && minuti > 0 ? minuti : null;
 }

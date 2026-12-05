@@ -22,9 +22,9 @@ export interface Osservazione {
   cliente_id: number | null;
   fonte: string | null;
   quantita: number;
-  prezzo: number; // unitario, come pagato dal cliente (rivalsa INPS inclusa)
+  prezzo: number; // unitario, senza rivalsa INPS (decisione di Mauro, O46)
   stato: string;
-  svolto: boolean; // preventivo accettato/archiviato oppure fatturato
+  svolto: boolean; // preventivo accettato oppure voce di una fattura (O45, Q2)
   azione_id: number | null;
 }
 
@@ -44,21 +44,25 @@ export interface Statistica {
   mediana: number;
   min: number;
   max: number;
-  ultimo: { prezzo: number; data: string } | null;
+  /** Prezzo della voce più recente (data del documento). */
+  ultimo: number | null;
+  data_ultimo: string | null;
 }
 
 export function statistica(prezzi: { prezzo: number; data: string }[]): Statistica | null {
   if (!prezzi.length) return null;
   const v = prezzi.map((p) => p.prezzo).sort((a, b) => a - b);
   const m = Math.floor(v.length / 2);
-  const ultimo = [...prezzi].sort((a, b) => b.data.localeCompare(a.data))[0];
+  const ultimo = [...prezzi].sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''))[0];
+  const tondo = (x: number) => Math.round(x * 100) / 100;
   return {
     n: v.length,
-    media: v.reduce((s, x) => s + x, 0) / v.length,
-    mediana: v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2,
+    media: tondo(v.reduce((s, x) => s + x, 0) / v.length),
+    mediana: tondo(v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2),
     min: v[0],
     max: v[v.length - 1],
-    ultimo: { prezzo: ultimo.prezzo, data: ultimo.data },
+    ultimo: ultimo.prezzo,
+    data_ultimo: ultimo.data ?? null,
   };
 }
 

@@ -114,7 +114,9 @@ export async function visiteDelPreventivo(preventivoId: number, limite = 50) {
 export async function aperturePerPreventivo(): Promise<Record<number, { aperture: number; ultima: string }>> {
   await ensureVisiteSchema();
   const rows = await sql`
-    SELECT preventivo_id, count(*)::int AS aperture, max(ultima_at) AS ultima
+    SELECT preventivo_id, count(*)::int AS aperture,
+           -- ultima_at della visita più recente (O20), non il massimo di tutte
+           (array_agg(ultima_at ORDER BY iniziata_at DESC, id DESC))[1] AS ultima
     FROM preventivi_visite GROUP BY preventivo_id
   `;
   return Object.fromEntries(rows.map((r) => [r.preventivo_id, { aperture: r.aperture, ultima: r.ultima }]));

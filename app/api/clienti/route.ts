@@ -2,57 +2,62 @@ import { NextRequest, NextResponse } from 'next/server';
 import { richiediAdmin } from '@/lib/admin';
 import sql from '@/lib/db';
 import { ensureClientiSchema } from '@/lib/schema';
-import { fonteValida } from '@/lib/fonti';
+import { campiScheda } from '@/lib/clienti-scheda';
+import { corpoOggetto, protetta, rifiuto } from '@/lib/rotte';
+import { oggiRoma } from '@/lib/scadenza';
 
 export async function GET() {
   const negato = await richiediAdmin();
   if (negato) return negato;
-  await ensureClientiSchema();
-  const clienti = await sql`SELECT * FROM clienti ORDER BY created_at DESC`;
-  return NextResponse.json(clienti);
+  return protetta(async () => {
+    await ensureClientiSchema();
+    const clienti = await sql`SELECT * FROM clienti ORDER BY created_at DESC, id DESC`;
+    return NextResponse.json(clienti);
+  });
 }
 
 export async function POST(req: NextRequest) {
   const negato = await richiediAdmin();
   if (negato) return negato;
-  await ensureClientiSchema();
+  return protetta(async () => {
+    const b = await corpoOggetto(req);
+    if (!b) return rifiuto('Corpo non valido: serve un oggetto JSON');
+    const c = campiScheda(b, true);
+    await ensureClientiSchema();
+    const t = c.testi;
 
-  const b = await req.json();
-  if (!b.nome || !String(b.nome).trim()) {
-    return NextResponse.json({ error: 'Il nome è obbligatorio' }, { status: 400 });
-  }
+    const [cliente] = await sql`
+      INSERT INTO clienti (
+        nome, azienda, email, telefono, piva, codice_fiscale,
+        indirizzo, pec, codice_sdi, note, data_inizio, fonte
+      ) VALUES (
+        ${c.nome!},
+        ${t.azienda ?? null},
+        ${t.email ?? null},
+        ${t.telefono ?? null},
+        ${t.piva ?? null},
+        ${t.codice_fiscale ?? null},
+        ${t.indirizzo ?? null},
+        ${t.pec ?? null},
+        ${t.codice_sdi ?? null},
+        ${t.note ?? null},
+        ${c.data_inizio ?? oggiRoma()}::date,
+        ${c.fonte ?? null}
+      )
+      RETURNING *
+    `;
 
-  const [cliente] = await sql`
-    INSERT INTO clienti (
-      nome, azienda, email, telefono, piva, codice_fiscale,
-      indirizzo, pec, codice_sdi, note, data_inizio, fonte
-    ) VALUES (
-      ${b.nome},
-      ${b.azienda || null},
-      ${b.email || null},
-      ${b.telefono || null},
-      ${b.piva || null},
-      ${b.codice_fiscale || null},
-      ${b.indirizzo || null},
-      ${b.pec || null},
-      ${b.codice_sdi || null},
-      ${b.note || null},
-      COALESCE(${b.data_inizio || null}::date, CURRENT_DATE),
-      ${fonteValida(b.fonte)}
-    )
-    RETURNING *
-  `;
-
-  // Collega i preventivi selezionati (import dallo storico accettati)
-  if (Array.isArray(b.link_ids) && b.link_ids.length > 0) {
-    for (const pid of b.link_ids) {
-      await sql`UPDATE preventivi SET cliente_id = ${cliente.id}, updated_at = NOW() WHERE id = ${Number(pid)}`;
+    // Preventivi indicati (gli id che non esistono si ignorano).
+    for (const pid of c.link_ids ?? []) {
+      await sql`UPDATE preventivi SET cliente_id = ${cliente.id}, updated_at = NOW() WHERE id = ${pid}`;
     }
-  }
-  // In alternativa collega tutti i preventivi con la stessa email non ancora associati
-  if (b.link_email) {
-    await sql`UPDATE preventivi SET cliente_id = ${cliente.id}, updated_at = NOW() WHERE cliente_email = ${b.link_email} AND cliente_id IS NULL`;
-  }
-
-  return NextResponse.json(cliente);
+    // Preventivi ancora senza scheda con quell'email, senza distinguere maiuscole e spazi.
+    if (c.link_email) {
+      await sql`
+        UPDATE preventivi SET cliente_id = ${cliente.id}, updated_at = NOW()
+        WHERE cliente_id IS NULL AND lower(trim(cliente_email)) = lower(${c.link_email})
+      `;
+    }
+    return NextResponse.json(cliente);
+  });
 }

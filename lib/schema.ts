@@ -220,6 +220,8 @@ async function preparaFattureXmlSchema() {
   await sql`ALTER TABLE fatture ADD COLUMN IF NOT EXISTS intestatario_id INTEGER`;
   // Giorno in cui la fattura è stata segnata pagata: fa fede per l'incasso (principio di cassa).
   await sql`ALTER TABLE fatture ADD COLUMN IF NOT EXISTS pagata_il DATE`;
+  // Quando la fattura è stata collegata al suo preventivo: con più fatture vale l'ultima collegata (O32).
+  await sql`ALTER TABLE fatture ADD COLUMN IF NOT EXISTS collegata_at TIMESTAMPTZ`;
   await migraPagamentiFattura();
 }
 

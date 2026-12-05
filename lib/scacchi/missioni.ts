@@ -126,10 +126,13 @@ export async function attivaProssima() {
 
 export async function chiudiMissione(id: number, stato: 'completata' | 'annullata', feedback?: string) {
   await ensureMissioniSchema();
-  await sql`
+  const r = await sql`
     UPDATE scacchi_missioni SET stato = ${stato}, fine = NOW(), feedback = COALESCE(${feedback ?? null}, feedback)
     WHERE id = ${id}
+    RETURNING id
   `;
+  // Un id che non esiste è un errore (S30), non un aggiornamento a vuoto.
+  if (!r.length) throw new Error('Missione non trovata');
 }
 
 export async function salvaFeedback(id: number, feedback: string) {

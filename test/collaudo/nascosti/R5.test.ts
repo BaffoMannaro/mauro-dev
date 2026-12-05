@@ -405,13 +405,13 @@ describe('R5 · solo Mauro riapre (casi nascosti)', () => {
     expect(await scadenzaTesto(p.id)).toBe(attesa);
   });
 
-  it('R5 #22 rifiutato con la vecchia scadenza passata da 30 giorni, reset: il cliente può accettare dal portale (R2 non blocca)', async () => {
+  it('R5 #22 rifiutato con la vecchia scadenza passata da 30 giorni (durata 30), reset: nuova scadenza oggi + 15 (P1) e il cliente può accettare dal portale (R2 non blocca)', async () => {
     const A = await nuovaScheda();
     const p = await nuovoPreventivo(A.id);
-    // creato 60 giorni fa, scaduto 30 giorni fa: durata 30
+    // creato 60 giorni fa, scaduto 30 giorni fa: durata 30, tagliata a 15 (decisione P1) → oggi + 15
     await sql`UPDATE preventivi SET created_at = ${creatoFa(60)}::timestamptz, scadenza = ${giorno(-30)},
       stato = 'rifiutato', rifiutato_at = NOW() - interval '35 days' WHERE id = ${p.id}`;
-    const attesa = piuGiorni(oggiRoma(), 30);
+    const attesa = piuGiorni(oggiRoma(), 15);
     const r = await resetCon(p.id, { accettazione: true });
     expect(r?.status).toBe(200);
     expect(((await r!.json()) as Riga).nuova_scadenza).toBe(attesa);
@@ -424,7 +424,7 @@ describe('R5 · solo Mauro riapre (casi nascosti)', () => {
   it('R5 #24 { aperture: true } senza nessuna apertura: aperture_cancellate è 0 (non null) e la scadenza già passata resta com\'era', async () => {
     const A = await nuovaScheda();
     const p = await nuovoPreventivo(A.id);
-    // creato 20 giorni fa, scaduto 3 giorni fa, rifiutato: con un reset di accettazione la scadenza diventerebbe oggi + 17
+    // creato 20 giorni fa, scaduto 3 giorni fa, rifiutato: con un reset di accettazione la scadenza diventerebbe oggi + 15 (durata 17 tagliata, P1)
     await sql`UPDATE preventivi SET created_at = ${creatoFa(20)}::timestamptz, scadenza = ${giorno(-3)},
       stato = 'rifiutato', rifiutato_at = NOW() - interval '2 days' WHERE id = ${p.id}`;
     const r = await resetCon(p.id, { aperture: true });

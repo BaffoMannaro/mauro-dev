@@ -1,8 +1,17 @@
 import { nanoid } from 'nanoid';
 import sql from './db';
 import { ensureClientiSchema } from './schema';
-import { limitaScadenza, VALIDITA_MAX_GIORNI } from './scadenza';
-import { impostaStatoManuale } from './stato-preventivo';
+import {
+  ErroreScadenza,
+  giorno,
+  giornoRoma,
+  leggiDataPreventivo,
+  leggiScadenza,
+  oggiRoma,
+  scadenzaConTetto,
+  VALIDITA_MAX_GIORNI,
+} from './scadenza';
+import { impostaStatoManuale, statoAmmesso } from './stato-preventivo';
 
 /** Lunghezza del token dei link pubblici: 24 caratteri nanoid (A-Za-z0-9_-), oltre 128 bit. */
 export const LUNGHEZZA_TOKEN = 24;
@@ -52,9 +61,30 @@ export interface NuovoPreventivoInput {
   meta?: unknown;
 }
 
+/** Errore di un preventivo non accettabile (totale negativo, scadenza, stato): nulla si salva. */
+export class ErrorePreventivo extends Error {}
+
+/** Totale = somma di quantità × prezzo delle voci, arrotondato una volta sola al centesimo. */
+export function totaleVoci(voci: Voce[]) {
+  const t = (voci || []).reduce((acc, v) => acc + Number(v.quantita) * Number(v.prezzo), 0);
+  return Math.round(t * 100) / 100;
+}
+
+function totaleAmmesso(voci: Voce[]) {
+  const totale = totaleVoci(voci);
+  if (!Number.isFinite(totale)) throw new ErrorePreventivo('Voci non valide: quantità e prezzo devono essere numeri');
+  if (totale < 0) throw new ErrorePreventivo(`Il totale del preventivo non può essere negativo (${totale})`);
+  return totale;
+}
+
+/**
+ * Funzione di base: salva il preventivo con la scadenza che riceve (anche assente o già passata),
+ * senza tetto. Rifiuta solo un totale negativo. Le regole della scadenza sono in `creaPreventivo`.
+ */
 export async function inserisciPreventivo(body: NuovoPreventivoInput) {
   const voci = body.voci || [];
-  const totale = voci.reduce((acc, v) => acc + v.quantita * v.prezzo, 0);
+  const totale = totaleAmmesso(voci);
+  const scadenza = leggiScadenza(body.scadenza);
 
   const [preventivo] = await sql`
     INSERT INTO preventivi (
@@ -68,7 +98,7 @@ export async function inserisciPreventivo(body: NuovoPreventivoInput) {
       ${body.oggetto},
       ${JSON.stringify(voci)},
       ${body.note || null},
-      ${limitaScadenza(body.scadenza)},
+      ${scadenza},
       ${totale},
       ${body.iva === true},
       ${body.meta ? JSON.stringify(body.meta) : null}
@@ -78,11 +108,27 @@ export async function inserisciPreventivo(body: NuovoPreventivoInput) {
   return preventivo;
 }
 
+/**
+ * Creazione con le regole di Mauro (strumento crea_preventivo e POST /api/preventivi):
+ * la scadenza si calcola dalla data del preventivo (`meta.preventivo.data`, altrimenti oggi a Roma)
+ * con il tetto dei 15 giorni; `meta.preventivo.scadenza` riporta la scadenza salvata.
+ */
+export async function creaPreventivo(body: NuovoPreventivoInput, validita: number = VALIDITA_MAX_GIORNI) {
+  totaleAmmesso(body.voci || []);
+  const meta = (body.meta && typeof body.meta === 'object' ? body.meta : null) as PreventivoJson | null;
+  const data = leggiDataPreventivo(meta?.preventivo?.data) ?? oggiRoma();
+  const scadenza = scadenzaConTetto(data, body.scadenza, validita);
+  const nuovoMeta = meta ? { ...meta, preventivo: { ...meta.preventivo, scadenza } } : body.meta;
+  return inserisciPreventivo({ ...body, scadenza, meta: nuovoMeta });
+}
+
 /** Stessa validazione e mappatura del modulo "Nuovo preventivo". */
 export function daJson(dati: PreventivoJson): NuovoPreventivoInput {
-  if (!dati.cliente?.nome) throw new Error('Campo cliente.nome obbligatorio');
-  if (!dati.cliente?.email) throw new Error('Campo cliente.email obbligatorio');
-  if (!dati.preventivo?.oggetto) throw new Error('Campo preventivo.oggetto obbligatorio');
+  // Nome, email e oggetto servono sempre, anche con conferma_incompleto; soli spazi = vuoto (S18, T2).
+  const pieno = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+  if (!pieno(dati.cliente?.nome)) throw new ErrorePreventivo('Campo cliente.nome obbligatorio');
+  if (!pieno(dati.cliente?.email)) throw new ErrorePreventivo('Campo cliente.email obbligatorio');
+  if (!pieno(dati.preventivo?.oggetto)) throw new ErrorePreventivo('Campo preventivo.oggetto obbligatorio');
   if (!dati.sezioni?.voci?.items?.length) throw new Error('Sezione sezioni.voci.items obbligatoria');
 
   return {
@@ -116,7 +162,14 @@ export interface ModelloPreventivo {
 export async function leggiModello(): Promise<ModelloPreventivo> {
   await ensureClientiSchema();
   const [row] = await sql`SELECT valore FROM impostazioni WHERE chiave = ${CHIAVE_MODELLO}`;
-  return (row?.valore as ModelloPreventivo) ?? {};
+  const m = (row?.valore && typeof row.valore === 'object' ? row.valore : {}) as ModelloPreventivo;
+  return { ...m, validita_giorni: validitaModello(m) };
+}
+
+/** Giorni di validità del modello: quelli salvati (da 1 a 15), altrimenti 15. */
+export function validitaModello(m: ModelloPreventivo | null | undefined): number {
+  const v = m?.validita_giorni;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= VALIDITA_MAX_GIORNI ? v : VALIDITA_MAX_GIORNI;
 }
 
 export async function salvaModello(modello: ModelloPreventivo) {
@@ -128,22 +181,19 @@ export async function salvaModello(modello: ModelloPreventivo) {
   `;
 }
 
-const vuoto = (v: unknown) => v == null || v === '' || (Array.isArray(v) && v.length === 0);
+const vuoto = (v: unknown) =>
+  v == null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
 
 /** Completa i campi mancanti con i predefiniti del modello (i dati espliciti vincono sempre). */
 export function applicaModello(dati: PreventivoJson, modello: ModelloPreventivo): PreventivoJson {
   const preventivo = { ...dati.preventivo } as Record<string, unknown>;
   for (const [k, v] of Object.entries(modello.preventivo ?? {})) {
-    if (vuoto(preventivo[k])) preventivo[k] = v;
-  }
-  if (vuoto(preventivo.scadenza) && modello.validita_giorni) {
-    const giorni = Math.min(modello.validita_giorni, VALIDITA_MAX_GIORNI);
-    preventivo.scadenza = new Date(Date.now() + giorni * 86400000).toISOString().slice(0, 10);
+    if (vuoto(preventivo[k]) && !vuoto(v)) preventivo[k] = v;
   }
 
   const sezioni = { ...dati.sezioni } as Record<string, unknown>;
   for (const [k, v] of Object.entries(modello.sezioni ?? {})) {
-    if (k !== 'voci' && vuoto(sezioni[k])) sezioni[k] = v;
+    if (k !== 'voci' && vuoto(sezioni[k]) && !vuoto(v)) sezioni[k] = v;
   }
 
   return { ...dati, preventivo: preventivo as PreventivoJson['preventivo'], sezioni: sezioni as Sezioni };
@@ -162,28 +212,70 @@ export interface ModificaPreventivo {
 export async function modificaPreventivo(id: number, m: ModificaPreventivo) {
   const [attuale] = await sql`SELECT * FROM preventivi WHERE id = ${id}`;
   if (!attuale) throw new Error(`Preventivo ${id} non trovato`);
+  if (m.stato != null && !statoAmmesso(m.stato)) {
+    throw new ErrorePreventivo('Stato non valido: inviato, accettato, rifiutato o archiviato');
+  }
 
-  const meta = (attuale.meta ?? {}) as PreventivoJson;
-  const nuovo: PreventivoJson = {
-    cliente: { ...meta.cliente, nome: attuale.cliente_nome, email: attuale.cliente_email, ...m.cliente },
-    preventivo: { ...meta.preventivo, oggetto: attuale.oggetto, ...m.preventivo },
-    sezioni: { ...meta.sezioni, ...m.sezioni },
+  // Solo lo stato (o niente): il contenuto non si riscrive. Così «inviato» su un inviato non cambia nulla (H2)
+  // e «archiviato» aggiorna solo updated_at (H3).
+  const pieno = (o: unknown) => !!o && typeof o === 'object' && Object.keys(o).length > 0;
+  if (!pieno(m.cliente) && !pieno(m.preventivo) && !pieno(m.sezioni)) {
+    if (!m.stato || m.stato === attuale.stato) return attuale;
+    await impostaStatoManuale(id, m.stato);
+    const [aggiornato] = await sql`SELECT * FROM preventivi WHERE id = ${id}`;
+    return aggiornato;
+  }
+
+  // Le colonne sono la verità per cliente, oggetto e voci; il resto viene da meta.
+  const meta = (attuale.meta && typeof attuale.meta === 'object' ? attuale.meta : {}) as Partial<PreventivoJson>;
+  const vociAttuali: Voce[] = Array.isArray(attuale.voci) ? attuale.voci : [];
+  const cliente = {
+    ...meta.cliente,
+    nome: attuale.cliente_nome,
+    email: attuale.cliente_email,
+    ...(attuale.cliente_azienda != null && { azienda: attuale.cliente_azienda }),
+    ...m.cliente,
   };
-  const voci: Voce[] = nuovo.sezioni.voci?.items ?? attuale.voci;
-  if (!nuovo.sezioni.voci) nuovo.sezioni.voci = { items: voci };
-  const totale = voci.reduce((acc, v) => acc + v.quantita * v.prezzo, 0);
+  const preventivo = { ...meta.preventivo, oggetto: attuale.oggetto, ...m.preventivo };
+  const sezioni: Sezioni = { ...meta.sezioni, voci: { ...meta.sezioni?.voci, items: vociAttuali }, ...m.sezioni };
+
+  const cambianoVoci = m.sezioni?.voci?.items !== undefined;
+  const voci: Voce[] = cambianoVoci ? m.sezioni!.voci!.items : vociAttuali;
+  const totale = cambianoVoci ? totaleAmmesso(voci) : attuale.totale;
+
+  // Scadenza: si ricalcola con la regola dei 15 giorni solo se cambiano scadenza o data.
+  let scadenza: string | null = giorno(attuale.scadenza);
+  const nuovaScadenza = m.preventivo?.scadenza;
+  const nuovaData = m.preventivo?.data;
+  if ((nuovaScadenza != null && nuovaScadenza !== '') || nuovaData !== undefined) {
+    const data = leggiDataPreventivo(preventivo.data) ?? giornoRoma(attuale.created_at) ?? oggiRoma();
+    if (nuovaScadenza != null && nuovaScadenza !== '') {
+      scadenza = scadenzaConTetto(data, nuovaScadenza, validitaModello(await leggiModello()));
+    } else if (scadenza === null) {
+      scadenza = scadenzaConTetto(data, null, validitaModello(await leggiModello()));
+    } else {
+      if (scadenza < data) throw new ErroreScadenza(`La data ${data} è dopo la scadenza attuale (${scadenza})`);
+      scadenza = scadenzaConTetto(data, scadenza);
+    }
+  }
+  if (scadenza !== null) preventivo.scadenza = scadenza;
+
+  const nuovo: PreventivoJson = { cliente, preventivo, sezioni } as PreventivoJson;
+  const note = m.sezioni && 'note' in m.sezioni ? m.sezioni.note || null : attuale.note;
+  const azienda = m.cliente && 'azienda' in m.cliente ? m.cliente.azienda || null : attuale.cliente_azienda;
+  const iva = typeof m.preventivo?.iva === 'boolean' ? m.preventivo.iva : attuale.iva;
 
   const [row] = await sql`
     UPDATE preventivi SET
-      cliente_nome = ${nuovo.cliente.nome},
-      cliente_azienda = ${nuovo.cliente.azienda || null},
-      cliente_email = ${nuovo.cliente.email},
-      oggetto = ${nuovo.preventivo.oggetto},
+      cliente_nome = ${cliente.nome},
+      cliente_azienda = ${azienda},
+      cliente_email = ${cliente.email},
+      oggetto = ${preventivo.oggetto},
       voci = ${JSON.stringify(voci)},
-      note = ${nuovo.sezioni.note || null},
-      scadenza = ${m.preventivo?.scadenza ? limitaScadenza(m.preventivo.scadenza) : attuale.scadenza},
+      note = ${note},
+      scadenza = ${scadenza},
       totale = ${totale},
-      iva = ${nuovo.preventivo.iva ?? attuale.iva},
+      iva = ${iva},
       meta = ${JSON.stringify(nuovo)},
       updated_at = NOW()
     WHERE id = ${id}
@@ -249,8 +341,12 @@ function valore(dati: PreventivoJson, percorso: string): unknown {
  * Verifica che il preventivo (già completato con il modello) abbia tutto ciò che serve.
  * Restituisce i campi mancanti e quelli deboli, ciascuno con la domanda da fare all'utente.
  */
-export function controllaPreventivo(dati: PreventivoJson, modello: ModelloPreventivo): EsitoControllo {
-  const richiesti = modello.campi_richiesti?.length ? modello.campi_richiesti : CAMPI_RICHIESTI_DEFAULT;
+export function controllaPreventivo(bozza: PreventivoJson, modello: ModelloPreventivo): EsitoControllo {
+  const dati = applicaModello(
+    { ...bozza, cliente: { ...bozza?.cliente }, preventivo: { ...bozza?.preventivo }, sezioni: { ...bozza?.sezioni } } as PreventivoJson,
+    modello ?? {}
+  );
+  const richiesti = Array.isArray(modello?.campi_richiesti) ? modello.campi_richiesti : CAMPI_RICHIESTI_DEFAULT;
   const domanda = (c: string) => DOMANDE[c] ?? `Mi dai il valore di "${c}"?`;
 
   const mancanti = richiesti.filter((c) => vuoto(valore(dati, c))).map((campo) => ({ campo, domanda: domanda(campo) }));
@@ -264,28 +360,33 @@ export function controllaPreventivo(dati: PreventivoJson, modello: ModelloPreven
 
   const voci = dati.sezioni?.voci?.items ?? [];
   voci.forEach((v, i) => {
-    if (!v.prezzo || v.prezzo <= 0) debole(`sezioni.voci[${i}]`, `La voce "${v.descrizione}" non ha un prezzo.`, `Quanto costa "${v.descrizione}"?`);
+    if (v.prezzo == null || v.prezzo === 0) debole(`sezioni.voci[${i}]`, `La voce "${v.descrizione}" non ha un prezzo.`, `Quanto costa "${v.descrizione}"?`);
     if ((v.descrizione ?? '').trim().length < 8) debole(`sezioni.voci[${i}]`, `La voce "${v.descrizione}" è troppo generica.`, 'Puoi descrivere meglio questa voce (cosa include)?');
   });
-  const totale = voci.reduce((t, v) => t + (v.quantita || 0) * (v.prezzo || 0), 0);
-  if (voci.length === 1 && totale >= 3000) {
-    debole('sezioni.voci', 'Un’unica voce per un importo alto è poco leggibile per il cliente.', 'Possiamo dividere il lavoro in più voci (es. design, sviluppo, contenuti, messa online)?');
+  const totale = totaleVoci(voci);
+  if (totale < 0) {
+    debole('sezioni.voci', `Il totale è negativo (${totale}): un preventivo non può avere un totale sotto zero.`, 'Quali sono i prezzi giusti delle voci?');
   }
 
-  const tranches = dati.sezioni?.tranches ?? [];
-  const somma = tranches.reduce((t, x) => t + (x.percentuale || 0), 0);
-  if (tranches.length && Math.round(somma) !== 100) {
-    debole('sezioni.tranches', `Le tranches sommano al ${somma}% invece che al 100%.`, 'Come correggiamo le percentuali delle tranches?');
+  // Tranches (decisione di Mauro): devono fare 100 (tolleranza 0,01) e nessuna può essere 0 % o negativa.
+  const tranches = Array.isArray(dati.sezioni?.tranches) ? dati.sezioni.tranches : [];
+  if (tranches.length) {
+    const somma = tranches.reduce((t, x) => t + Number(x?.percentuale ?? 0), 0);
+    const nulla = tranches.some((x) => !(Number(x?.percentuale) > 0));
+    if (nulla) {
+      debole('sezioni.tranches', 'Una tranche ha una percentuale di 0 % o negativa.', 'Come correggiamo le percentuali delle tranches?');
+    } else if (!(Math.abs(somma - 100) <= 0.01 + 1e-9)) {
+      debole('sezioni.tranches', `Le tranches sommano al ${Math.round(somma * 100) / 100}% invece che al 100%.`, 'Come correggiamo le percentuali delle tranches?');
+    }
   }
 
-  const scad = dati.preventivo?.scadenza;
-  if (scad && scad < new Date().toISOString().slice(0, 10)) {
-    debole('preventivo.scadenza', `La scadenza ${scad} è già passata.`);
-  } else if (scad && scad > limitaScadenza(null)) {
-    debole('preventivo.scadenza', `La validità massima è ${VALIDITA_MAX_GIORNI} giorni: la scadenza verrà ridotta al ${limitaScadenza(null)}.`);
+  const scad = typeof dati.preventivo?.scadenza === 'string' ? dati.preventivo.scadenza : null;
+  const dataPrev = leggiDataPreventivo(dati.preventivo?.data) ?? oggiRoma();
+  if (scad && scad < dataPrev) {
+    debole('preventivo.scadenza', `La scadenza ${scad} è prima della data del preventivo (${dataPrev}).`);
   }
 
-  const descr = dati.sezioni?.descrizione ?? '';
+  const descr = typeof dati.sezioni?.descrizione === 'string' ? dati.sezioni.descrizione.trim() : '';
   if (descr && descr.length < 120) {
     debole('sezioni.descrizione', 'La descrizione del progetto è molto breve.', 'Mi racconti meglio il progetto: obiettivo, pagine/funzionalità, cosa ti fornisce il cliente?');
   }

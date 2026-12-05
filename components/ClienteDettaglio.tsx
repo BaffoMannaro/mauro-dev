@@ -165,7 +165,8 @@ export default function ClienteDettaglio({
     const res = await fetch(`/api/clienti/${cliente.id}/fatture`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(fattForm),
+      // L'importo del modulo è un testo: alla rotta va un numero (o niente se vuoto).
+      body: JSON.stringify({ ...fattForm, importo: fattForm.importo === '' ? null : Number(String(fattForm.importo).replace(',', '.')) }),
     });
     setFattLoading(false);
     if (res.ok) {

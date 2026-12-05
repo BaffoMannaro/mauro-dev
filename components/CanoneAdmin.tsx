@@ -234,7 +234,14 @@ function FormCanone({ canone, busy, onSalva }: { canone: Canone | null; busy: bo
         <input value={f.siti} onChange={set('siti')} placeholder="Ciccolella nuovo, Ciccolella vecchio, Cokito, SilkyBe" className={inputCls} />
       </Campo>
       <button disabled={busy} className={`${btnPrimario} self-start`}
-        onClick={() => onSalva({ ...f, siti: f.siti.split(',').map((s) => s.trim()).filter(Boolean) })}>
+        onClick={() => onSalva({
+          ...f,
+          ore_mese: Number(f.ore_mese.replace(',', '.')),
+          prezzo_mese: Number(f.prezzo_mese.replace(',', '.')),
+          tariffa_extra: Number(f.tariffa_extra.replace(',', '.')),
+          riporto_mesi: Number(f.riporto_mesi),
+          siti: f.siti.split(',').map((s) => s.trim()).filter(Boolean),
+        })}>
         Salva condizioni
       </button>
     </div>

@@ -112,6 +112,8 @@ function dataDaIntestazioni(h: Record<string, string>): string | null {
 export async function salvaPartita(n: NuovaPartita): Promise<number | null> {
   await ensureScacchiSchema();
   const p = leggiPgn(n.pgn); // lancia se il PGN non è valido
+  // Un testo che chess.js legge senza mosse (es. un JSON preso per commento) non è una partita (S28).
+  if (!p.mosse.length) throw new Error('PGN senza mosse');
   const h = p.intestazioni;
   let colore = n.coloreMio ?? null;
   if (!colore) {
@@ -120,6 +122,18 @@ export async function salvaPartita(n: NuovaPartita): Promise<number | null> {
     if (u && h.White?.toLowerCase() === u) colore = 'w';
     else if (u && h.Black?.toLowerCase() === u) colore = 'b';
   }
+  const url = n.url ?? h.Link ?? null;
+  // Senza link (PGN incollato) la stessa partita si riconosce dal PGN, a meno degli spazi (R48):
+  // mandata di nuovo non crea una seconda riga.
+  if (!url) {
+    const normale = n.pgn.trim().replace(/\s+/g, ' ');
+    const [gia] = await sql`
+      SELECT id FROM scacchi_partite
+      WHERE url IS NULL AND btrim(regexp_replace(pgn, '\\s+', ' ', 'g')) = ${normale}
+      LIMIT 1
+    `;
+    if (gia) return null;
+  }
   const ap = aperturaPartita(p);
   const num = (x?: string) => (x && /^\d+$/.test(x) ? Number(x) : null);
   const rows = await sql`
@@ -127,7 +141,7 @@ export async function salvaPartita(n: NuovaPartita): Promise<number | null> {
       (fonte, url, pgn, bianco, nero, colore_mio, elo_bianco, elo_nero, risultato, esito_mio,
        cadenza, time_control, eco, apertura, mosse, giocata_il)
     VALUES
-      (${n.fonte}, ${n.url ?? h.Link ?? null}, ${n.pgn}, ${h.White ?? null}, ${h.Black ?? null}, ${colore},
+      (${n.fonte}, ${url}, ${n.pgn}, ${h.White ?? null}, ${h.Black ?? null}, ${colore},
        ${num(h.WhiteElo)}, ${num(h.BlackElo)}, ${h.Result ?? null}, ${esito(h.Result, colore)},
        ${n.cadenza ?? null}, ${h.TimeControl ?? null}, ${ap?.eco ?? h.ECO ?? null}, ${ap?.nome ?? null},
        ${p.mosse.length}, ${n.giocataIl ?? dataDaIntestazioni(h)})

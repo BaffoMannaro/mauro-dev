@@ -181,11 +181,11 @@ export function calcolaStatistiche(righe: Riga[]): Statistiche {
   return s;
 }
 
-export async function statistiche(): Promise<Statistiche> {
+export async function statistiche(pid: number): Promise<Statistiche> {
   await ensureScacchiSchema();
   const righe = (await sql`
     SELECT id, pgn, colore_mio, esito_mio, cadenza, apertura, eco, elo_bianco, elo_nero, giocata_il, review
-    FROM scacchi_partite WHERE colore_mio IS NOT NULL
+    FROM scacchi_partite WHERE profilo_id = ${pid} AND colore_mio IS NOT NULL
   `) as Riga[];
   return calcolaStatistiche(righe.map((r) => ({ ...r, giocata_il: r.giocata_il ? new Date(r.giocata_il).toISOString() : null })));
 }

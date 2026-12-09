@@ -78,11 +78,11 @@ export function candidatiPuzzle(review: Review, colore: 'w' | 'b'): CandidatoPuz
 }
 
 /** Crea i puzzle mancanti dalle partite analizzate. Restituisce quanti ne ha aggiunti. */
-export async function sincronizzaPuzzle(): Promise<number> {
+export async function sincronizzaPuzzle(pid: number): Promise<number> {
   await ensurePuzzleSchema();
   const righe = await sql`
     SELECT p.id, p.colore_mio, p.review FROM scacchi_partite p
-    WHERE p.review IS NOT NULL AND p.colore_mio IS NOT NULL
+    WHERE p.profilo_id = ${pid} AND p.review IS NOT NULL AND p.colore_mio IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM scacchi_puzzle z WHERE z.partita_id = p.id)
   `;
   let n = 0;
@@ -108,17 +108,18 @@ export type Puzzle = CandidatoPuzzle & {
   prossimo: string;
 };
 
-export async function puzzleDaFare(limite = 20): Promise<Puzzle[]> {
+export async function puzzleDaFare(pid: number, limite = 20): Promise<Puzzle[]> {
   await ensurePuzzleSchema();
   return (await sql`
     SELECT id, partita_id, ply, fen, colore, soluzione, soluzione_san, linea, giocata_san, perdita::float AS perdita, tema,
            livello, tentativi, risolti, prossimo
-    FROM scacchi_puzzle WHERE prossimo <= NOW()
+    FROM scacchi_puzzle
+    WHERE prossimo <= NOW() AND partita_id IN (SELECT id FROM scacchi_partite WHERE profilo_id = ${pid})
     ORDER BY livello ASC, perdita DESC, id ASC LIMIT ${limite}
   `) as Puzzle[];
 }
 
-export async function riepilogoPuzzle() {
+export async function riepilogoPuzzle(pid: number) {
   await ensurePuzzleSchema();
   const [r] = await sql`
     SELECT COUNT(*)::int AS totali,
@@ -126,18 +127,25 @@ export async function riepilogoPuzzle() {
            COUNT(*) FILTER (WHERE livello >= 3)::int AS imparati,
            COALESCE(SUM(tentativi), 0)::int AS tentativi,
            COALESCE(SUM(risolti), 0)::int AS risolti
-    FROM scacchi_puzzle
+    FROM scacchi_puzzle WHERE partita_id IN (SELECT id FROM scacchi_partite WHERE profilo_id = ${pid})
   `;
-  const temi = await sql`SELECT tema, COUNT(*)::int AS n FROM scacchi_puzzle GROUP BY tema ORDER BY n DESC`;
+  const temi = await sql`
+    SELECT tema, COUNT(*)::int AS n FROM scacchi_puzzle
+    WHERE partita_id IN (SELECT id FROM scacchi_partite WHERE profilo_id = ${pid})
+    GROUP BY tema ORDER BY n DESC
+  `;
   return { ...(r as { totali: number; da_fare: number; imparati: number; tentativi: number; risolti: number }), temi: temi as { tema: string; n: number }[] };
 }
 
 const INTERVALLI = [0, 1, 3, 7, 14, 30];
 
 /** Registra un tentativo: risolto al primo colpo fa salire di livello, altrimenti si riparte e torna domani. */
-export async function registraTentativo(id: number, risolto: boolean) {
+export async function registraTentativo(pid: number, id: number, risolto: boolean) {
   await ensurePuzzleSchema();
-  const [p] = await sql`SELECT livello FROM scacchi_puzzle WHERE id = ${id}`;
+  const [p] = await sql`
+    SELECT z.livello FROM scacchi_puzzle z JOIN scacchi_partite p ON p.id = z.partita_id
+    WHERE z.id = ${id} AND p.profilo_id = ${pid}
+  `;
   if (!p) throw new Error('Puzzle non trovato');
   const livello = risolto ? Math.min((p.livello as number) + 1, INTERVALLI.length - 1) : 0;
   const giorni = risolto ? INTERVALLI[livello] : 1;
@@ -146,6 +154,6 @@ export async function registraTentativo(id: number, risolto: boolean) {
       prossimo = NOW() + make_interval(days => ${giorni})
     WHERE id = ${id}
   `;
-  await registraAllenamento('puzzle', String(id), risolto);
+  await registraAllenamento(pid, 'puzzle', String(id), risolto);
   return { livello, prossimo_tra_giorni: giorni };
 }

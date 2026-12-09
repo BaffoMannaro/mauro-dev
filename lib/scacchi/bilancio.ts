@@ -40,8 +40,8 @@ function lineeDellaDeviazione(pgn: string, ply: number, colore: 'w' | 'b'): stri
 }
 
 /** Proposta della missione successiva. Funzione pura: la usano la pagina, il tool MCP e i test. */
-export function proponiMissione(b: Omit<Bilancio, 'proposta'>, finaliFatti: string[]): MissioneProgramma {
-  const regole: RegoleMissione = { linee: TUTTE, cadenze: ['rapid'], partite: 10, minInRegola: 7, maxPersePerTempo: 0 };
+export function proponiMissione(b: Omit<Bilancio, 'proposta'>, finaliFatti: string[], linee: string[] = TUTTE): MissioneProgramma {
+  const regole: RegoleMissione = { linee, cadenze: ['rapid'], partite: 10, minInRegola: 7, maxPersePerTempo: 0 };
   const drill = [...new Set(b.deviazioni.flatMap((d) => d.linee))];
   if (drill.length) regole.drill = drill;
   const p = b.problemaPrincipale;
@@ -76,11 +76,11 @@ export function proponiMissione(b: Omit<Bilancio, 'proposta'>, finaliFatti: stri
   return { codice: 'adattiva', titolo, descrizione: parti.join(' '), regole };
 }
 
-export async function bilancioMissione(m: Missione, finaliFatti: string[] = []): Promise<Bilancio> {
+export async function bilancioMissione(m: Missione, finaliFatti: string[] = [], linee?: string[]): Promise<Bilancio> {
   const av = await avanzamento(m);
   const ids = av.partite.map((p) => p.id);
   const righe = ids.length
-    ? ((await sql`SELECT id, pgn, review, colore_mio, esito_mio FROM scacchi_partite WHERE id = ANY(${ids}::int[])`) as {
+    ? ((await sql`SELECT id, pgn, review, colore_mio, esito_mio FROM scacchi_partite WHERE profilo_id = ${m.profilo_id ?? 1} AND id = ANY(${ids}::int[])`) as {
         id: number;
         pgn: string;
         review: Review | null;
@@ -131,24 +131,26 @@ export async function bilancioMissione(m: Missione, finaliFatti: string[] = []):
     deviazioni,
     problemaPrincipale,
   };
-  return { ...base, proposta: proponiMissione(base, finaliFatti) };
+  return { ...base, proposta: proponiMissione(base, finaliFatti, linee) };
 }
 
 /** Missione da cui partire per il bilancio: quella attiva, altrimenti l'ultima chiusa. */
-export async function ultimaMissione(): Promise<Missione | null> {
+export async function ultimaMissione(pid: number): Promise<Missione | null> {
   const { listaMissioni } = await import('./missioni');
-  const tutte = await listaMissioni();
+  const tutte = await listaMissioni(pid);
   return tutte.find((x) => x.stato === 'attiva') ?? tutte.find((x) => x.stato === 'completata') ?? tutte[0] ?? null;
 }
 
 /** Crea la missione proposta dal bilancio dell'ultima missione chiusa. */
-export async function accettaProposta(): Promise<number> {
+export async function accettaProposta(pid: number): Promise<number> {
   const { listaMissioni, creaMissione } = await import('./missioni');
   const { progressiFinali } = await import('./finali-db');
-  const tutte = await listaMissioni();
+  const { leggiProfilo } = await import('./db');
+  const tutte = await listaMissioni(pid);
   const chiusa = tutte.find((x) => x.stato === 'completata') ?? tutte.find((x) => x.stato !== 'attiva');
   if (!chiusa) throw new Error('Nessuna missione conclusa da cui partire');
-  const fatti = Object.values(await progressiFinali()).filter((p) => p.completato).map((p) => p.finale_id);
-  const b = await bilancioMissione(chiusa, fatti);
-  return creaMissione(b.proposta);
+  const fatti = Object.values(await progressiFinali(pid)).filter((p) => p.completato).map((p) => p.finale_id);
+  const profilo = await leggiProfilo(pid);
+  const b = await bilancioMissione(chiusa, fatti, profilo?.repertorio ?? undefined);
+  return creaMissione(pid, b.proposta);
 }

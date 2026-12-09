@@ -26,14 +26,14 @@ const PGN = `[White "mauro"]
 
 describe('scacchi db', () => {
   beforeAll(async () => {
-    await salvaImpostazioni({ username: 'mauro' });
+    await salvaImpostazioni(1, { username: 'mauro' });
   });
 
   it('salva, deduce colore ed esito, deduplica per url', async () => {
-    const id = await salvaPartita({ fonte: 'chesscom', pgn: PGN });
+    const id = await salvaPartita(1, { fonte: 'chesscom', pgn: PGN });
     expect(id).toBeTruthy();
-    expect(await salvaPartita({ fonte: 'chesscom', pgn: PGN })).toBeNull();
-    const [p] = await listaPartite();
+    expect(await salvaPartita(1, { fonte: 'chesscom', pgn: PGN })).toBeNull();
+    const [p] = await listaPartite(1);
     expect(p.colore_mio).toBe('w');
     expect(p.esito_mio).toBe('persa');
     expect(p.apertura).toMatch(/Italian/);
@@ -41,16 +41,16 @@ describe('scacchi db', () => {
   });
 
   it('review e commenti', async () => {
-    const [p] = await listaPartite();
+    const [p] = await listaPartite(1);
     const review = { mosse: [], accuratezza: { w: 81.2, b: 90 }, conteggi: {} } as unknown as Review;
-    await salvaReview(p.id, review);
-    await salvaCommenti(p.id, [{ ply: 3, testo: 'Bene lo sviluppo', linea: ['Bc4', 'Nf6'] }]);
-    await salvaCommenti(p.id, [{ ply: 3, testo: 'Aggiornato' }]);
-    await expect(salvaCommenti(p.id, [{ ply: 99, testo: 'x' }])).rejects.toThrow();
-    const c = await leggiPartita(p.id);
+    await salvaReview(1, p.id, review);
+    await salvaCommenti(1, p.id, [{ ply: 3, testo: 'Bene lo sviluppo', linea: ['Bc4', 'Nf6'] }]);
+    await salvaCommenti(1, p.id, [{ ply: 3, testo: 'Aggiornato' }]);
+    await expect(salvaCommenti(1, p.id, [{ ply: 99, testo: 'x' }])).rejects.toThrow();
+    const c = await leggiPartita(1, p.id);
     expect(c?.accuratezza_mia).toBe(81.2);
     expect(c?.commentiLista).toEqual([{ ply: 3, testo: 'Aggiornato', linea: [], autore: 'claude' }]);
-    expect((await listaPartite({ analizzate: false })).length).toBe(0);
-    expect((await listaPartite({ esito: 'persa', apertura: 'italian' })).length).toBe(1);
+    expect((await listaPartite(1, { analizzate: false })).length).toBe(0);
+    expect((await listaPartite(1, { esito: 'persa', apertura: 'italian' })).length).toBe(1);
   });
 });

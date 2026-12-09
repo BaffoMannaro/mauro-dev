@@ -1,4 +1,5 @@
 import sql from '@/lib/db';
+import { REPERTORIO_MINI } from './repertorio';
 import { SET_PREDEFINITO, setValido, type SetPezzi } from './pezzi';
 import { aperturaPartita, leggiPgn, type Review } from './partita';
 
@@ -20,7 +21,8 @@ export async function ensureScacchiSchema() {
     CREATE TABLE IF NOT EXISTS scacchi_partite (
       id SERIAL PRIMARY KEY,
       fonte TEXT NOT NULL,
-      url TEXT UNIQUE,
+      profilo_id INTEGER NOT NULL DEFAULT 1,
+      url TEXT,
       pgn TEXT NOT NULL,
       bianco TEXT,
       nero TEXT,
@@ -43,6 +45,34 @@ export async function ensureScacchiSchema() {
     )
   `;
   await sql`CREATE INDEX IF NOT EXISTS scacchi_partite_data ON scacchi_partite (giocata_il DESC)`;
+  // Profili: ogni dato appartiene a un profilo. Il profilo 1 è Mauro (dati già esistenti).
+  await sql`
+    CREATE TABLE IF NOT EXISTS scacchi_profili (
+      id SERIAL PRIMARY KEY,
+      nome TEXT NOT NULL,
+      username TEXT,
+      ultimo_archivio TEXT,
+      pezzi TEXT,
+      repertorio TEXT[],
+      principiante BOOLEAN NOT NULL DEFAULT false,
+      sessioni_valide_dal TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `;
+  const [vecchie] = await sql`SELECT valore FROM impostazioni WHERE chiave = 'scacchi'`;
+  const v = (vecchie?.valore ?? {}) as { username?: string; ultimoArchivio?: string; pezzi?: string };
+  await sql`
+    INSERT INTO scacchi_profili (id, nome, username, ultimo_archivio, pezzi)
+    VALUES (1, 'Mauro', ${v.username ?? null}, ${v.ultimoArchivio ?? null}, ${v.pezzi ?? null})
+    ON CONFLICT (id) DO NOTHING
+  `;
+  await sql`SELECT setval(pg_get_serial_sequence('scacchi_profili', 'id'), GREATEST((SELECT MAX(id) FROM scacchi_profili), 1))`;
+  // Migrazione delle installazioni esistenti: profilo sulle partite, url unico per profilo
+  // (una partita tra due profili compare in entrambi).
+  await sql`ALTER TABLE scacchi_partite ADD COLUMN IF NOT EXISTS profilo_id INTEGER NOT NULL DEFAULT 1`;
+  await sql`ALTER TABLE scacchi_partite DROP CONSTRAINT IF EXISTS scacchi_partite_url_key`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS scacchi_partite_profilo_url ON scacchi_partite (profilo_id, url)`;
+  await sql`CREATE INDEX IF NOT EXISTS scacchi_partite_profilo ON scacchi_partite (profilo_id, giocata_il DESC)`;
   await sql`
     CREATE TABLE IF NOT EXISTS scacchi_commenti (
       id SERIAL PRIMARY KEY,
@@ -58,28 +88,105 @@ export async function ensureScacchiSchema() {
   ensured = true;
 }
 
-// ── Impostazioni ─────────────────────────────────────────────────────────
+// ── Profili ──────────────────────────────────────────────────────────────
 
-export type ImpostazioniScacchi = { username: string | null; ultimoArchivio: string | null; pezzi: SetPezzi };
-const CHIAVE = 'scacchi';
+export type Profilo = {
+  id: number;
+  nome: string;
+  username: string | null;
+  ultimoArchivio: string | null;
+  pezzi: SetPezzi;
+  /** Linee del repertorio del profilo; null = tutto il repertorio. */
+  repertorio: string[] | null;
+  principiante: boolean;
+  sessioniValideDal: string;
+};
 
-export async function leggiImpostazioni(): Promise<ImpostazioniScacchi> {
-  await ensureScacchiSchema();
-  const [r] = await sql`SELECT valore FROM impostazioni WHERE chiave = ${CHIAVE}`;
-  const v = (r?.valore ?? {}) as Partial<ImpostazioniScacchi>;
-  return { username: v.username ?? null, ultimoArchivio: v.ultimoArchivio ?? null, pezzi: setValido(v.pezzi) ? v.pezzi : SET_PREDEFINITO };
+/** Compatibilità con il codice che leggeva le impostazioni globali. */
+export type ImpostazioniScacchi = Pick<Profilo, 'username' | 'ultimoArchivio' | 'pezzi'>;
+
+type RigaProfilo = {
+  id: number;
+  nome: string;
+  username: string | null;
+  ultimo_archivio: string | null;
+  pezzi: string | null;
+  repertorio: string[] | null;
+  principiante: boolean;
+  sessioni_valide_dal: string | Date;
+};
+
+function profilo(r: RigaProfilo): Profilo {
+  return {
+    id: r.id,
+    nome: r.nome,
+    username: r.username,
+    ultimoArchivio: r.ultimo_archivio,
+    pezzi: setValido(r.pezzi) ? r.pezzi : SET_PREDEFINITO,
+    repertorio: r.repertorio,
+    principiante: r.principiante,
+    sessioniValideDal: new Date(r.sessioni_valide_dal).toISOString(),
+  };
 }
 
-export async function salvaImpostazioni(p: Partial<ImpostazioniScacchi>) {
-  const attuali = await leggiImpostazioni();
-  const nuove = { ...attuali, ...p };
-  if (p.username !== undefined && p.username !== attuali.username) nuove.ultimoArchivio = null;
-  await sql`
-    INSERT INTO impostazioni (chiave, valore, updated_at)
-    VALUES (${CHIAVE}, ${JSON.stringify(nuove)}::jsonb, NOW())
-    ON CONFLICT (chiave) DO UPDATE SET valore = EXCLUDED.valore, updated_at = NOW()
+export async function listaProfili(): Promise<Profilo[]> {
+  await ensureScacchiSchema();
+  return ((await sql`SELECT * FROM scacchi_profili ORDER BY id`) as RigaProfilo[]).map(profilo);
+}
+
+export async function leggiProfilo(id: number): Promise<Profilo | null> {
+  await ensureScacchiSchema();
+  const [r] = await sql`SELECT * FROM scacchi_profili WHERE id = ${id}`;
+  return r ? profilo(r as RigaProfilo) : null;
+}
+
+export async function creaProfilo(p: { nome: string; username?: string | null; principiante?: boolean; repertorio?: string[] | null }) {
+  await ensureScacchiSchema();
+  const nome = p.nome.trim();
+  if (!nome || nome.length > 40) throw new Error('Nome del profilo non valido');
+  const [r] = await sql`
+    INSERT INTO scacchi_profili (nome, username, principiante, repertorio)
+    VALUES (${nome}, ${p.username?.trim().toLowerCase() || null}, ${p.principiante ?? false}, ${p.repertorio ?? (p.principiante ? REPERTORIO_MINI : null)})
+    RETURNING id
   `;
-  return nuove;
+  return r.id as number;
+}
+
+export async function aggiornaProfilo(id: number, p: Partial<Pick<Profilo, 'nome' | 'username' | 'pezzi' | 'repertorio' | 'principiante' | 'ultimoArchivio'>>) {
+  const att = await leggiProfilo(id);
+  if (!att) throw new Error('Profilo non trovato');
+  const username = p.username !== undefined ? p.username?.trim().toLowerCase() || null : att.username;
+  // Cambiando username si riparte dall'inizio dello storico.
+  const ultimo = p.username !== undefined && username !== att.username ? null : p.ultimoArchivio !== undefined ? p.ultimoArchivio : att.ultimoArchivio;
+  await sql`
+    UPDATE scacchi_profili SET
+      nome = ${p.nome?.trim() || att.nome},
+      username = ${username},
+      ultimo_archivio = ${ultimo},
+      pezzi = ${p.pezzi ?? att.pezzi},
+      repertorio = ${p.repertorio !== undefined ? p.repertorio : att.repertorio},
+      principiante = ${p.principiante ?? att.principiante}
+    WHERE id = ${id}
+  `;
+  return (await leggiProfilo(id))!;
+}
+
+/** Chiude tutte le sessioni giocatore del profilo (link e dispositivi già collegati). */
+export async function revocaSessioni(id: number) {
+  await ensureScacchiSchema();
+  await sql`UPDATE scacchi_profili SET sessioni_valide_dal = NOW() WHERE id = ${id}`;
+}
+
+/** `pid` predefinito 1 (Mauro): firma compatibile con il collaudo. */
+export async function leggiImpostazioni(pid: number = 1): Promise<ImpostazioniScacchi> {
+  const p = await leggiProfilo(pid);
+  if (!p) throw new Error('Profilo non trovato');
+  return { username: p.username, ultimoArchivio: p.ultimoArchivio, pezzi: p.pezzi };
+}
+
+export async function salvaImpostazioni(pid: number, p: Partial<ImpostazioniScacchi>) {
+  const n = await aggiornaProfilo(pid, p);
+  return { username: n.username, ultimoArchivio: n.ultimoArchivio, pezzi: n.pezzi };
 }
 
 // ── Partite ──────────────────────────────────────────────────────────────
@@ -109,7 +216,7 @@ function dataDaIntestazioni(h: Record<string, string>): string | null {
 }
 
 /** Inserisce una partita. Restituisce l'id, o null se esiste già (stesso url). */
-export async function salvaPartita(n: NuovaPartita): Promise<number | null> {
+export async function salvaPartita(pid: number, n: NuovaPartita): Promise<number | null> {
   await ensureScacchiSchema();
   const p = leggiPgn(n.pgn); // lancia se il PGN non è valido
   // Un testo che chess.js legge senza mosse (es. un JSON preso per commento) non è una partita (S28).
@@ -117,7 +224,7 @@ export async function salvaPartita(n: NuovaPartita): Promise<number | null> {
   const h = p.intestazioni;
   let colore = n.coloreMio ?? null;
   if (!colore) {
-    const { username } = await leggiImpostazioni();
+    const { username } = await leggiImpostazioni(pid);
     const u = username?.toLowerCase();
     if (u && h.White?.toLowerCase() === u) colore = 'w';
     else if (u && h.Black?.toLowerCase() === u) colore = 'b';
@@ -129,7 +236,7 @@ export async function salvaPartita(n: NuovaPartita): Promise<number | null> {
     const normale = n.pgn.trim().replace(/\s+/g, ' ');
     const [gia] = await sql`
       SELECT id FROM scacchi_partite
-      WHERE url IS NULL AND btrim(regexp_replace(pgn, '\\s+', ' ', 'g')) = ${normale}
+      WHERE profilo_id = ${pid} AND url IS NULL AND btrim(regexp_replace(pgn, '\\s+', ' ', 'g')) = ${normale}
       LIMIT 1
     `;
     if (gia) return null;
@@ -138,14 +245,14 @@ export async function salvaPartita(n: NuovaPartita): Promise<number | null> {
   const num = (x?: string) => (x && /^\d+$/.test(x) ? Number(x) : null);
   const rows = await sql`
     INSERT INTO scacchi_partite
-      (fonte, url, pgn, bianco, nero, colore_mio, elo_bianco, elo_nero, risultato, esito_mio,
+      (profilo_id, fonte, url, pgn, bianco, nero, colore_mio, elo_bianco, elo_nero, risultato, esito_mio,
        cadenza, time_control, eco, apertura, mosse, giocata_il)
     VALUES
-      (${n.fonte}, ${url}, ${n.pgn}, ${h.White ?? null}, ${h.Black ?? null}, ${colore},
+      (${pid}, ${n.fonte}, ${url}, ${n.pgn}, ${h.White ?? null}, ${h.Black ?? null}, ${colore},
        ${num(h.WhiteElo)}, ${num(h.BlackElo)}, ${h.Result ?? null}, ${esito(h.Result, colore)},
        ${n.cadenza ?? null}, ${h.TimeControl ?? null}, ${ap?.eco ?? h.ECO ?? null}, ${ap?.nome ?? null},
        ${p.mosse.length}, ${n.giocataIl ?? dataDaIntestazioni(h)})
-    ON CONFLICT (url) DO NOTHING
+    ON CONFLICT (profilo_id, url) DO NOTHING
     RETURNING id
   `;
   return rows[0]?.id ?? null;
@@ -185,7 +292,7 @@ export type FiltriPartite = {
   offset?: number;
 };
 
-export async function listaPartite(f: FiltriPartite = {}): Promise<RigaPartita[]> {
+export async function listaPartite(pid: number, f: FiltriPartite = {}): Promise<RigaPartita[]> {
   await ensureScacchiSchema();
   const ap = f.apertura ? `%${f.apertura}%` : null;
   const rows = await sql`
@@ -196,7 +303,8 @@ export async function listaPartite(f: FiltriPartite = {}): Promise<RigaPartita[]
            COALESCE((p.review->>'versione')::int, 1) AS versione_review,
            (SELECT COUNT(*)::int FROM scacchi_commenti c WHERE c.partita_id = p.id) AS commenti
     FROM scacchi_partite p
-    WHERE (${f.esito ?? null}::text IS NULL OR p.esito_mio = ${f.esito ?? null})
+    WHERE p.profilo_id = ${pid}
+      AND (${f.esito ?? null}::text IS NULL OR p.esito_mio = ${f.esito ?? null})
       AND (${ap}::text IS NULL OR p.apertura ILIKE ${ap} OR p.eco ILIKE ${ap})
       AND (${f.colore ?? null}::text IS NULL OR p.colore_mio = ${f.colore ?? null})
       AND (${f.cadenza ?? null}::text IS NULL OR p.cadenza = ${f.cadenza ?? null})
@@ -211,12 +319,12 @@ export type Commento = { ply: number; testo: string; linea: string[]; autore: st
 
 export type PartitaCompleta = RigaPartita & { pgn: string; review: Review | null; commentiLista: Commento[] };
 
-export async function leggiPartita(id: number): Promise<PartitaCompleta | null> {
+export async function leggiPartita(pid: number, id: number): Promise<PartitaCompleta | null> {
   await ensureScacchiSchema();
   const [p] = await sql`
     SELECT p.*, p.accuratezza_mia::float AS accuratezza_mia, p.accuratezza_avv::float AS accuratezza_avv,
            (p.review IS NOT NULL) AS analizzata
-    FROM scacchi_partite p WHERE p.id = ${id}
+    FROM scacchi_partite p WHERE p.id = ${id} AND p.profilo_id = ${pid}
   `;
   if (!p) return null;
   const commenti = await sql`
@@ -225,9 +333,9 @@ export async function leggiPartita(id: number): Promise<PartitaCompleta | null> 
   return { ...(p as PartitaCompleta), commenti: commenti.length, commentiLista: commenti as Commento[] };
 }
 
-export async function salvaReview(id: number, review: Review) {
+export async function salvaReview(pid: number, id: number, review: Review) {
   await ensureScacchiSchema();
-  const [p] = await sql`SELECT colore_mio FROM scacchi_partite WHERE id = ${id}`;
+  const [p] = await sql`SELECT colore_mio FROM scacchi_partite WHERE id = ${id} AND profilo_id = ${pid}`;
   if (!p) throw new Error('Partita non trovata');
   // Senza colore noto non so quale accuratezza è la mia: la imposta impostaColore.
   const mio = p.colore_mio as 'w' | 'b' | null;
@@ -238,13 +346,13 @@ export async function salvaReview(id: number, review: Review) {
         accuratezza_mia = ${mio ? review.accuratezza[mio] : null},
         accuratezza_avv = ${mio ? review.accuratezza[avv] : null},
         analizzata_il = NOW()
-    WHERE id = ${id}
+    WHERE id = ${id} AND profilo_id = ${pid}
   `;
 }
 
-export async function impostaColore(id: number, colore: 'w' | 'b') {
+export async function impostaColore(pid: number, id: number, colore: 'w' | 'b') {
   await ensureScacchiSchema();
-  const [p] = await sql`SELECT risultato, review FROM scacchi_partite WHERE id = ${id}`;
+  const [p] = await sql`SELECT risultato, review FROM scacchi_partite WHERE id = ${id} AND profilo_id = ${pid}`;
   if (!p) throw new Error('Partita non trovata');
   const r = p.review as Review | null;
   const avv = colore === 'w' ? 'b' : 'w';
@@ -252,20 +360,20 @@ export async function impostaColore(id: number, colore: 'w' | 'b') {
     UPDATE scacchi_partite
     SET colore_mio = ${colore}, esito_mio = ${esito(p.risultato, colore)},
         accuratezza_mia = ${r?.accuratezza[colore] ?? null}, accuratezza_avv = ${r?.accuratezza[avv] ?? null}
-    WHERE id = ${id}
+    WHERE id = ${id} AND profilo_id = ${pid}
   `;
 }
 
-export async function eliminaPartita(id: number) {
+export async function eliminaPartita(pid: number, id: number) {
   await ensureScacchiSchema();
-  await sql`DELETE FROM scacchi_partite WHERE id = ${id}`;
+  await sql`DELETE FROM scacchi_partite WHERE id = ${id} AND profilo_id = ${pid}`;
 }
 
 // ── Commenti (scritti da Claude via MCP, o a mano) ───────────────────────
 
-export async function salvaCommenti(partitaId: number, commenti: { ply: number; testo: string; linea?: string[] }[], autore = 'claude') {
+export async function salvaCommenti(pid: number, partitaId: number, commenti: { ply: number; testo: string; linea?: string[] }[], autore = 'claude') {
   await ensureScacchiSchema();
-  const [p] = await sql`SELECT mosse FROM scacchi_partite WHERE id = ${partitaId}`;
+  const [p] = await sql`SELECT mosse FROM scacchi_partite WHERE id = ${partitaId} AND profilo_id = ${pid}`;
   if (!p) throw new Error('Partita non trovata');
   for (const c of commenti) {
     if (c.ply < 0 || c.ply > p.mosse) throw new Error(`Ply ${c.ply} fuori dalla partita (0-${p.mosse})`);
@@ -281,7 +389,11 @@ export async function salvaCommenti(partitaId: number, commenti: { ply: number; 
   return commenti.length;
 }
 
-export async function eliminaCommento(partitaId: number, ply: number) {
+export async function eliminaCommento(pid: number, partitaId: number, ply: number) {
   await ensureScacchiSchema();
-  await sql`DELETE FROM scacchi_commenti WHERE partita_id = ${partitaId} AND ply = ${ply}`;
+  await sql`
+    DELETE FROM scacchi_commenti
+    WHERE partita_id = ${partitaId} AND ply = ${ply}
+      AND partita_id IN (SELECT id FROM scacchi_partite WHERE profilo_id = ${pid})
+  `;
 }

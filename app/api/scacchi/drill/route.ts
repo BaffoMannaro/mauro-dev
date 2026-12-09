@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { richiediAdmin } from '@/lib/admin';
+import { richiediGiocatore } from '@/lib/scacchi/accesso';
 import { corpoOggetto, erroreDiValidazione, rifiuto } from '@/lib/rotte';
 import { registraRipasso } from '@/lib/scacchi/missioni';
 
 export async function POST(req: NextRequest) {
-  const negato = await richiediAdmin();
+  const { g, negato } = await richiediGiocatore(req);
   if (negato) return negato;
   const body = await corpoOggetto(req);
   if (!body) return rifiuto('Corpo JSON non valido');
@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Dati non validi' }, { status: 400 });
   }
   try {
-    return NextResponse.json(await registraRipasso(body.linea, errori));
+    return NextResponse.json(await registraRipasso(g.pid, body.linea, errori));
   } catch (e) {
     return erroreDiValidazione(e);
   }

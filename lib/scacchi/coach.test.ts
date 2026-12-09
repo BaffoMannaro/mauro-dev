@@ -38,16 +38,16 @@ describe('aderenza al repertorio', () => {
 
 describe('missioni e drill', () => {
   beforeAll(async () => {
-    await attivaProssima();
+    await attivaProssima(1);
   });
 
   it('attiva la missione 1 e conta le partite rapid in regola', async () => {
-    const m = (await missioneAttiva())!;
+    const m = (await missioneAttiva(1))!;
     expect(m.codice).toBe(PROGRAMMA[0].codice);
     const dopo = new Date(Date.now() + 1000).toISOString();
-    await salvaPartita({ fonte: 'chesscom', url: 'u1', cadenza: 'rapid', coloreMio: 'w', giocataIl: dopo, pgn: '[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 1-0' });
-    await salvaPartita({ fonte: 'chesscom', url: 'u2', cadenza: 'rapid', coloreMio: 'b', giocataIl: dopo, pgn: '[Result "1-0"]\n[Termination "x won on time"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 1-0' });
-    await salvaPartita({ fonte: 'chesscom', url: 'u3', cadenza: 'blitz', coloreMio: 'w', giocataIl: dopo, pgn: '1. d4 *' });
+    await salvaPartita(1, { fonte: 'chesscom', url: 'u1', cadenza: 'rapid', coloreMio: 'w', giocataIl: dopo, pgn: '[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 1-0' });
+    await salvaPartita(1, { fonte: 'chesscom', url: 'u2', cadenza: 'rapid', coloreMio: 'b', giocataIl: dopo, pgn: '[Result "1-0"]\n[Termination "x won on time"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 1-0' });
+    await salvaPartita(1, { fonte: 'chesscom', url: 'u3', cadenza: 'blitz', coloreMio: 'w', giocataIl: dopo, pgn: '1. d4 *' });
     const a = await avanzamento(m);
     expect(a.giocate).toBe(2);
     expect(a.inRegola).toBe(1);
@@ -57,17 +57,17 @@ describe('missioni e drill', () => {
   });
 
   it('dopo aver completato la 1 attiva la 2', async () => {
-    await chiudiMissione((await missioneAttiva())!.id, 'completata', 'Bene');
-    await attivaProssima();
-    expect((await missioneAttiva())!.codice).toBe(PROGRAMMA[1].codice);
+    await chiudiMissione(1, (await missioneAttiva(1))!.id, 'completata', 'Bene');
+    await attivaProssima(1);
+    expect((await missioneAttiva(1))!.codice).toBe(PROGRAMMA[1].codice);
   });
 
   it('drill: un giro perfetto alza il livello, un errore lo abbassa', async () => {
-    expect((await registraRipasso('b-italiana-piano', 0)).livello).toBe(1);
-    expect((await registraRipasso('b-italiana-piano', 0)).livello).toBe(2);
-    expect((await registraRipasso('b-italiana-piano', 2)).livello).toBe(1);
-    const s = await statoDrill();
+    expect((await registraRipasso(1, 'b-italiana-piano', 0)).livello).toBe(1);
+    expect((await registraRipasso(1, 'b-italiana-piano', 0)).livello).toBe(2);
+    expect((await registraRipasso(1, 'b-italiana-piano', 2)).livello).toBe(1);
+    const s = await statoDrill(1);
     expect(s['b-italiana-piano']).toMatchObject({ ripassi: 3, errori: 2 });
-    await expect(registraRipasso('inesistente', 0)).rejects.toThrow();
+    await expect(registraRipasso(1, 'inesistente', 0)).rejects.toThrow();
   });
 });

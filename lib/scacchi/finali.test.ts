@@ -63,11 +63,11 @@ describe('progressi finali', () => {
   beforeAll(async () => {});
   it('registra tentativi e minimo di mosse', async () => {
     const { registraFinale, progressiFinali } = await import('./finali-db');
-    await registraFinale('donna-re', false, 0);
-    await registraFinale('donna-re', true, 12);
-    await registraFinale('donna-re', true, 9);
-    await registraFinale('donna-re', false, 0);
+    await registraFinale(1, 'donna-re', false, 0);
+    await registraFinale(1, 'donna-re', true, 12);
+    await registraFinale(1, 'donna-re', true, 9);
+    await registraFinale(1, 'donna-re', false, 0);
     expect((await progressiFinali())['donna-re']).toMatchObject({ completato: true, migliori: 9, tentativi: 4 });
-    await expect(registraFinale('nope', true, 1)).rejects.toThrow();
+    await expect(registraFinale(1, 'nope', true, 1)).rejects.toThrow();
   });
 });

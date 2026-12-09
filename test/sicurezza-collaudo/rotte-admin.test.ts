@@ -52,6 +52,8 @@ const NON_ADMIN: Record<string, string> = {
   'app/api/portale/esci/route.ts': 'cancella solo il cookie',
   'app/api/fatture/[id]/pdf/route.ts': 'admin, cliente o link firmato',
   'app/entra/route.ts': 'magic link',
+  'app/scacchi/entra/route.ts': 'link monouso del giocatore scacchi (vedi lib/scacchi/accesso.test.ts)',
+  'app/api/scacchi/esci/route.ts': 'cancella solo il cookie del giocatore scacchi',
 };
 
 const tutte = trova(path.join(RADICE, 'app')).sort();

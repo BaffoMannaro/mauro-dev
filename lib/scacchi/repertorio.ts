@@ -346,7 +346,36 @@ export const REPERTORIO: Linea[] = [
       'Piani tipici: ...Na5 contro l\'Alfiere b3, ...c5, ...Bb7.',
     ],
   },
+  // ── Nero: contro 1.d4 (repertorio mini) ─────────────────────────────
+  {
+    id: 'n-d4-base',
+    titolo: 'Nero: contro 1.d4 (Gambetto di Donna rifiutato)',
+    colore: 'b',
+    gruppo: 'Nero · contro 1.d4',
+    motivo: 'Una sola idea semplice contro 1.d4: pedoni in d5 ed e6, pezzi fuori, Re al sicuro.',
+    mosse: [
+      ['d4', 'Il Bianco occupa il centro con il pedone di Donna.', 'r:d4e5 r:d4c5'],
+      ['d5', 'Rispondi allo stesso modo: anche tu hai un pedone al centro.', 'g:d5e4 g:d5c4'],
+      ['c4', 'Il Bianco offre un pedone per toglierti il centro.', 'r:c4d5 r@d5'],
+      ['e6', 'Non prendi: difendi d5 con un pedone e apri la strada all\'Alfiere f8.', 'g:e6d5 b:f8e7'],
+      ['Nc3', 'Il Bianco sviluppa e attacca ancora d5.', 'r:c3d5'],
+      ['Nf6', 'Sviluppi il Cavallo verso il centro: difende d5 e prepara l\'arrocco.', 'g:f6d5 g:f6e4'],
+      ['Nf3', '', 'r:f3e5'],
+      ['Be7', 'L\'Alfiere esce di una casa: ora puoi arroccare.', 'b:e8g8'],
+      ['Bg5', 'L\'Alfiere inchioda il tuo Cavallo alla Donna.', 'r:g5f6 r@f6'],
+      ['O-O', 'Re al sicuro: l\'Alfiere e7 protegge già il Cavallo.', 'g@g8 g:e7f6'],
+      ['e3', '', 'r:e3d4'],
+      ['h6', 'Chiedi all\'Alfiere cosa vuole fare: se prende in f6, riprendi con l\'Alfiere.', 'g:h6g5 r@g5'],
+    ],
+    piani: [
+      'Sviluppa il Cavallo b8 in d7 e l\'Alfiere c8 in b7 dopo ...b6.',
+      'Non avere fretta di prendere in c4: tieni il pedone d5 finché puoi.',
+    ],
+  },
 ];
+
+/** Repertorio mini per chi comincia: una linea per colore e una contro 1.d4. */
+export const REPERTORIO_MINI = ['b-italiana-piano', 'n-italiana-piano', 'n-d4-base'];
 
 export function trovaLinea(id: string) {
   return REPERTORIO.find((l) => l.id === id) ?? null;

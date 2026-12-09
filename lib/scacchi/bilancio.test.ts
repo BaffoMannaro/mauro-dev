@@ -67,16 +67,16 @@ describe('proposta della missione', () => {
 
 describe('bilancio su partite vere (pglite)', () => {
   it('trova il pezzo in presa, propone la missione e conta i finali fatti durante la missione', async () => {
-    const id = await creaMissione({
+    const id = await creaMissione(1, {
       titolo: 'Prova',
       descrizione: 'Missione di prova',
       regole: { linee: REPERTORIO.map((l) => l.id), cadenze: ['rapid'], partite: 2, finali: ['donna-re'] },
     });
     await new Promise((r) => setTimeout(r, 20));
     const dopo = new Date().toISOString(); // dopo l'inizio della missione, prima della chiusura
-    const pid = (await salvaPartita({ fonte: 'chesscom', url: 'f1', cadenza: 'rapid', coloreMio: 'b', giocataIl: dopo, pgn: FORCHETTA }))!;
-    await salvaReview(pid, await review(FORCHETTA));
-    const m = (await missioneAttiva())!;
+    const pid = (await salvaPartita(1, { fonte: 'chesscom', url: 'f1', cadenza: 'rapid', coloreMio: 'b', giocataIl: dopo, pgn: FORCHETTA }))!;
+    await salvaReview(1, pid, await review(FORCHETTA));
+    const m = (await missioneAttiva(1))!;
     expect(m.id).toBe(id);
     const b = await bilancioMissione(m);
     expect(b.perTipo.find((t) => t.tipo === 'regalo')?.n).toBe(1);
@@ -85,13 +85,13 @@ describe('bilancio su partite vere (pglite)', () => {
 
     let av = await avanzamento(m);
     expect(av.obiettivi.find((o) => o.testo.includes('Donna e Re'))?.ok).toBeNull();
-    await registraFinale('donna-re', true, 9);
+    await registraFinale(1, 'donna-re', true, 9);
     av = await avanzamento(m);
     expect(av.obiettivi.find((o) => o.testo.includes('Donna e Re'))?.ok).toBe(true);
 
-    await chiudiMissione(id, 'completata');
-    const nuova = await accettaProposta();
-    expect((await missioneAttiva())!.id).toBe(nuova);
-    expect((await missioneAttiva())!.titolo).toMatch(/Controlla prima di muovere/);
+    await chiudiMissione(1, id, 'completata');
+    const nuova = await accettaProposta(1);
+    expect((await missioneAttiva(1))!.id).toBe(nuova);
+    expect((await missioneAttiva(1))!.titolo).toMatch(/Controlla prima di muovere/);
   }, 90000);
 });

@@ -66,6 +66,14 @@ export default auth(async (req) => {
 
   // --- Dominio pubblico (maurodev.it) -------------------------------------
   if (isPublicHost) {
+    // L'area scacchi vive sull'host dell'app (cookie e sessioni sono di quell'host): si conserva la query (token del link).
+    if (path === '/scacchi' || path.startsWith('/scacchi/')) {
+      const url = new URL(nextUrl);
+      url.protocol = 'https:';
+      url.host = APP_HOST;
+      url.port = '';
+      return NextResponse.redirect(url);
+    }
     if (isPreventiviPath) {
       const url = new URL(nextUrl);
       url.protocol = 'https:';
@@ -89,6 +97,11 @@ export default auth(async (req) => {
     return NextResponse.redirect(url);
   }
   if (path.startsWith('/api') || path === '/login' || path.startsWith('/p/')) {
+    return NextResponse.next();
+  }
+  // Area scacchi: la sessione la controlla il suo layout (admin o giocatore col link personale).
+  // Non si riscrive sotto /preventivi e non si manda al login admin: la moglie non ha la sessione admin.
+  if (path === '/scacchi' || path.startsWith('/scacchi/')) {
     return NextResponse.next();
   }
   if (isPreventiviPath) {

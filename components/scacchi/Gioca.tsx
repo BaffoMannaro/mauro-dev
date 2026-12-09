@@ -12,9 +12,9 @@ import { suonoMossa } from './suoni';
 
 type Stato = 'scelta' | 'gioco' | 'fine';
 
-export default function Gioca() {
+export default function Gioca({ nome = "Io", eloIniziale = 1200 }: { nome?: string; eloIniziale?: number }) {
   const router = useRouter();
-  const [elo, setElo] = useState(1200);
+  const [elo, setElo] = useState(eloIniziale);
   const [scelta, setScelta] = useState<'w' | 'b' | 'r'>('w');
   const [colore, setColore] = useState<'w' | 'b'>('w');
   const [stato, setStato] = useState<Stato>('scelta');
@@ -115,16 +115,25 @@ export default function Gioca() {
     motore.current?.stop();
   }
 
+  // A fine partita si salva da sola (conta per la sfida del giorno); "Game Review" apre quella salvata.
+  const salvata = useRef<Promise<number | null> | null>(null);
+
   async function salvaERivedi() {
     setSalvando(true);
+    const id = await (salvata.current ?? (salvata.current = salva()));
+    setSalvando(false);
+    if (id) router.push(`/scacchi/partita/${id}`);
+  }
+
+  async function salva(): Promise<number | null> {
     const nomeBot = `Bot ${elo}`;
     const c = new Chess();
     for (const u of mosse) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
     const oggi = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
     c.setHeader('Event', `Partita contro ${nomeBot}`);
     c.setHeader('Date', oggi);
-    c.setHeader('White', colore === 'w' ? 'Mauro' : nomeBot);
-    c.setHeader('Black', colore === 'b' ? 'Mauro' : nomeBot);
+    c.setHeader('White', colore === 'w' ? nome : nomeBot);
+    c.setHeader('Black', colore === 'b' ? nome : nomeBot);
     c.setHeader(colore === 'w' ? 'BlackElo' : 'WhiteElo', String(elo));
     c.setHeader('Result', esito?.risultato ?? '*');
     c.setHeader('Termination', esito?.motivo ?? '');
@@ -133,10 +142,15 @@ export default function Gioca() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pgn: c.pgn(), fonte: 'bot', coloreMio: colore }),
     });
-    const j = await r.json();
-    setSalvando(false);
-    if (j.id) router.push(`/scacchi/partita/${j.id}`);
+    const j = await r.json().catch(() => ({}));
+    return typeof j.id === 'number' ? j.id : null;
   }
+
+  useEffect(() => {
+    if (stato === 'fine' && mosse.length >= 2 && !salvata.current) salvata.current = salva();
+    if (stato === 'scelta') salvata.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stato]);
 
   const plyMostrato = vista ?? mosse.length;
   const fenMostrata = plyMostrato === 0 ? new Chess().fen() : storia[plyMostrato - 1]?.after ?? gioco.fen();
@@ -155,7 +169,7 @@ export default function Gioca() {
           muove={stato === 'gioco' && !pensa && vista === null ? colore : null}
           id="gioca"
         />
-        <Riga nome="Mauro" />
+        <Riga nome={nome} />
       </div>
 
       <aside className="flex flex-col gap-3 rounded-lg bg-[#262421] p-3 text-sm text-[#c3c2c1]">

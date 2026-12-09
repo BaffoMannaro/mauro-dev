@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const VOCI = [
+  { href: '/scacchi/palestra', label: 'Palestra' },
   { href: '/scacchi', label: 'Partite' },
   { href: '/scacchi/gioca', label: 'Gioca' },
   { href: '/scacchi/aperture', label: 'Repertorio' },
@@ -13,12 +14,18 @@ const VOCI = [
   { href: '/scacchi/coach', label: 'Coach' },
 ];
 
-export default function SottoMenu() {
+const PRINCIPIANTE = ['/scacchi/palestra', '/scacchi/gioca', '/scacchi/aperture', '/scacchi/finali', '/scacchi', '/scacchi/puzzle', '/scacchi/statistiche', '/scacchi/coach'];
+
+export default function SottoMenu({ principiante = false }: { principiante?: boolean }) {
   const p = (usePathname() ?? '').replace(/^\/preventivi/, '');
+  // Per chi comincia la Palestra viene prima; per gli altri resta in fondo, dopo il Coach.
+  const voci = principiante
+    ? PRINCIPIANTE.map((h) => VOCI.find((v) => v.href === h)!)
+    : [...VOCI.filter((v) => v.href !== '/scacchi/palestra'), VOCI[0]];
   const attiva = (h: string) => (h === '/scacchi' ? p === '/scacchi' || p.startsWith('/scacchi/partita') : p.startsWith(h));
   return (
-    <nav className="flex gap-1 overflow-x-auto border-b border-[#3c3a37] bg-[#262421] px-3 md:px-5">
-      {VOCI.map((v) => (
+    <nav className="flex gap-1 overflow-x-auto px-3 md:px-5">
+      {voci.map((v) => (
         <Link
           key={v.href}
           href={v.href}

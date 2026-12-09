@@ -2,7 +2,8 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { Chess } from 'chess.js';
-import { leggiPartita, listaPartite, salvaCommenti, type PartitaCompleta } from '@/lib/scacchi/db';
+import { creaProfilo, leggiPartita, listaPartite, listaProfili, salvaCommenti, type PartitaCompleta } from '@/lib/scacchi/db';
+import { creaLinkAccesso } from '@/lib/scacchi/accesso-token';
 import { importaChesscom } from '@/lib/scacchi/chesscom';
 import { analizzaPosizioni } from '@/lib/scacchi/motore-node';
 import { leggiPgn } from '@/lib/scacchi/partita';
@@ -10,6 +11,7 @@ import { formattaValutazione } from '@/lib/scacchi/classifica';
 import { htmlWidget, WIDGET_URI } from '@/lib/scacchi/widget';
 import { baseApp } from './oauth';
 import { REPERTORIO } from '@/lib/scacchi/repertorio';
+import { leggiPalestra } from '@/lib/scacchi/palestra-db';
 import { statistiche } from '@/lib/scacchi/statistiche';
 import { bilancioMissione } from '@/lib/scacchi/bilancio';
 import { riepilogoPuzzle, sincronizzaPuzzle } from '@/lib/scacchi/puzzle';
@@ -25,7 +27,21 @@ export const ISTRUZIONI_SCACCHI = `SCACCHI (passione di Mauro, non lavoro): Maur
 - Se la partita non è ancora analizzata (analizzata: false), chiedi a Mauro di aprirla sul sito per avviare la review, oppure lavora con scacchi_analizza_posizione sulle posizioni chiave.
 - COACH: Mauro ti ha chiesto di fargli da coach. Repertorio: Bianco 1.e4 e Italiana (3.Bc4), Nero 1...e5 e Giuoco Piano (3...Bc5) più le linee contro Philidor, Scandinava, Caro-Kann, Scozzese, Spagnola, Apertura di Alfiere ed Evans (scacchi_repertorio). Il programma è a missioni: blocchi di partite rapid con regole (scacchi_coach_stato). Quando chiede come va: leggi lo stato, guarda le partite della missione (soprattutto deviazioni dal repertorio, perse per tempo, errori gravi), dagli un feedback concreto e salvalo con scacchi_feedback_missione. Se gli obiettivi sono raggiunti, chiudi la missione e attiva la successiva (dopo la sua conferma). Puoi creare missioni su misura con scacchi_crea_missione. Sii diretto: dì cosa sbaglia e cosa deve fare nelle prossime partite.
 - STATISTICHE E PUZZLE: scacchi_statistiche riassume risultati, aperture forti e deboli, come perde, rating mensile, errori per fase (dalle partite analizzate) e lo stato dei puzzle nati dai suoi errori. Per il bilancio di una missione usa scacchi_bilancio_missione: errori per tipo e fase già calcolati, vittorie non convertite e missione proposta. Usale per decidere su cosa lavorare e per le missioni su misura; cita i numeri, non inventarli.
+- PROFILI: l'area scacchi ha più profili (Mauro e la moglie, principiante). Ogni tool scacchi accetta «profilo» (id o nome; predefinito Mauro): usalo per fare da coach a ciascuno. scacchi_profili li elenca; scacchi_gestisci_profilo crea un profilo o un link di accesso (dopo conferma). Con un principiante sii semplice e incoraggiante: una cosa alla volta. Per lei conta la Palestra (in scacchi_coach_stato: livelli, sfida del giorno, serie, medaglie, lezioni sui principi): suggerisci il prossimo passo da lì.
 - Il ply è il numero di semimossa: 1 = prima mossa del Bianco, 2 = risposta del Nero, ecc.`;
+
+/** Profilo dei tool scacchi: id o nome (senza maiuscole); senza, il profilo 1 (Mauro). */
+const PROFILO = z
+  .union([z.number().int().positive(), z.string().min(1).max(40)])
+  .optional()
+  .describe('Profilo: id o nome (es. 1 o "Mauro", il nome della moglie). Predefinito: Mauro. Vedi scacchi_profili');
+
+async function pidDi(profilo: number | string | undefined): Promise<number | null> {
+  if (profilo === undefined) return 1;
+  const tutti = await listaProfili();
+  const p = typeof profilo === 'number' ? tutti.find((x) => x.id === profilo) : tutti.find((x) => x.nome.toLowerCase() === profilo.trim().toLowerCase());
+  return p?.id ?? null;
+}
 
 const sola = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
@@ -119,12 +135,53 @@ function datiWidget(p: PartitaCompleta, ply: number) {
 
 export function registraScacchi(server: McpServer) {
   server.registerTool(
+    'scacchi_profili',
+    {
+      title: 'Profili scacchi',
+      description:
+        'Elenco dei profili scacchi (Mauro e chi ha un\'area sua, come la moglie): id, nome, username chess.com, principiante, repertorio. Ogni altro tool scacchi accetta `profilo` (id o nome) per lavorare su quel profilo.',
+      inputSchema: z.object({}),
+      annotations: sola,
+    },
+    async () => testo((await listaProfili()).map((p) => ({ id: p.id, nome: p.nome, username: p.username, principiante: p.principiante, repertorio: p.repertorio ?? 'completo' })))
+  );
+
+  server.registerTool(
+    'scacchi_gestisci_profilo',
+    {
+      title: 'Crea un profilo o un link di accesso',
+      description:
+        'azione "crea": nuovo profilo (nome, username chess.com, principiante). azione "link": link di accesso monouso (7 giorni) per il profilo indicato, da mandare alla persona: le dà accesso SOLO alla sua area scacchi. Chiedi conferma a Mauro prima.',
+      inputSchema: z.object({
+        azione: z.enum(['crea', 'link']),
+        nome: z.string().min(1).max(40).optional(),
+        username: z.string().regex(/^[A-Za-z0-9_-]{3,30}$/).optional(),
+        principiante: z.boolean().optional(),
+        profilo: PROFILO,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ azione, nome, username, principiante, profilo }) => {
+      if (azione === 'crea') {
+        if (!nome) return errore('nome obbligatorio');
+        const id = await creaProfilo({ nome, username: username ?? null, principiante: principiante ?? false });
+        return testo({ id, pagina: `${baseApp()}/scacchi/profili` });
+      }
+      const pid = await pidDi(profilo);
+      if (pid === null || pid === 1) return errore('Indica il profilo della persona (non quello di Mauro)');
+      const { token, scade } = await creaLinkAccesso(pid);
+      return testo({ link: `${baseApp()}/scacchi/entra?token=${encodeURIComponent(token)}`, scade, nota: 'Vale una volta sola. Dopo il primo accesso la sessione dura 6 mesi su quel dispositivo.' });
+    }
+  );
+
+  server.registerTool(
     'scacchi_lista_partite',
     {
       title: 'Partite di scacchi',
       description:
         'Elenco delle partite di Mauro (più recenti prima) con esito, apertura, accuratezza e se sono già state analizzate. Filtri facoltativi.',
       inputSchema: z.object({
+        profilo: PROFILO,
         esito: z.enum(['vinta', 'persa', 'patta']).optional(),
         apertura: z.string().optional().describe('Parte del nome apertura o codice ECO'),
         colore: z.enum(['w', 'b']).optional().describe('Colore giocato da Mauro'),
@@ -134,8 +191,10 @@ export function registraScacchi(server: McpServer) {
       }),
       annotations: sola,
     },
-    async (f) => {
-      const righe = await listaPartite(f);
+    async ({ profilo, ...f }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const righe = await listaPartite(pid, f);
       return testo(
         righe.map((p) => ({
           id: p.id,
@@ -161,11 +220,13 @@ export function registraScacchi(server: McpServer) {
       title: 'Leggi una partita con la Game Review',
       description:
         'Partita completa: giocatori, apertura, mosse con ply, valutazione del motore, classificazione e mossa migliore, errori di Mauro e commenti già salvati.',
-      inputSchema: z.object({ id: z.number().int() }),
+      inputSchema: z.object({ profilo: PROFILO, id: z.number().int() }),
       annotations: sola,
     },
-    async ({ id }) => {
-      const p = await leggiPartita(id);
+    async ({ id, profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const p = await leggiPartita(pid, id);
       return p ? testo(vistaPartita(p)) : errore('Partita non trovata');
     }
   );
@@ -243,6 +304,7 @@ export function registraScacchi(server: McpServer) {
         'linea: mosse in SAN giocabili dalla posizione PRIMA della mossa commentata (cosa andava giocato al posto). ' +
         'ply 0 = commento generale sulla partita. I commenti compaiono sulla scacchiera del sito e nel widget.',
       inputSchema: z.object({
+        profilo: PROFILO,
         partita_id: z.number().int(),
         commenti: z
           .array(z.object({ ply: z.number().int().min(0), testo: z.string().min(1), linea: z.array(z.string()).optional() }))
@@ -250,8 +312,10 @@ export function registraScacchi(server: McpServer) {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ partita_id, commenti }) => {
-      const p = await leggiPartita(partita_id);
+    async ({ partita_id, commenti, profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const p = await leggiPartita(pid, partita_id);
       if (!p) return errore('Partita non trovata');
       const letta = leggiPgn(p.pgn);
       // La linea deve essere giocabile dalla posizione prima della mossa.
@@ -267,7 +331,7 @@ export function registraScacchi(server: McpServer) {
         }
       }
       try {
-        const n = await salvaCommenti(partita_id, commenti);
+        const n = await salvaCommenti(pid, partita_id, commenti);
         return testo({ salvati: n, link: linkPartita(partita_id) });
       } catch (e) {
         return errore((e as Error).message);
@@ -280,12 +344,14 @@ export function registraScacchi(server: McpServer) {
     {
       title: 'Importa partite da chess.com',
       description: 'Scarica le nuove partite pubbliche di Mauro da chess.com (API pubblica). Al primo import gli ultimi 6 mesi.',
-      inputSchema: z.object({ username: z.string().optional().describe('Solo se diverso da quello salvato') }),
+      inputSchema: z.object({ profilo: PROFILO, username: z.string().optional().describe('Solo se diverso da quello salvato') }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ username }) => {
+    async ({ username, profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
       try {
-        return testo(await importaChesscom({ username }));
+        return testo(await importaChesscom(pid, { username }));
       } catch (e) {
         return errore((e as Error).message);
       }
@@ -299,11 +365,13 @@ export function registraScacchi(server: McpServer) {
     {
       title: 'Repertorio di aperture',
       description: 'Le linee del repertorio di Mauro con mosse, spiegazioni e piani, più lo stato dei drill (livello, prossimo ripasso).',
-      inputSchema: z.object({ id: z.string().optional().describe('Una sola linea; senza id restituisce l’elenco') }),
+      inputSchema: z.object({ profilo: PROFILO, id: z.string().optional().describe('Una sola linea; senza id restituisce l’elenco') }),
       annotations: sola,
     },
-    async ({ id }) => {
-      const drill = await statoDrill();
+    async ({ id, profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const drill = await statoDrill(pid);
       if (id) {
         const l = REPERTORIO.find((x) => x.id === id);
         return l ? testo({ ...l, drill: drill[id] ?? null, link: `${baseApp()}/scacchi/aperture/${id}` }) : errore('Linea non trovata');
@@ -327,14 +395,26 @@ export function registraScacchi(server: McpServer) {
       title: 'Stato del coach: missione e progressi',
       description:
         'Missione attiva con regole, obiettivi e avanzamento: partite giocate, quante nel repertorio, deviazioni (mossa giocata vs attesa), perse per tempo, accuratezza ed errori gravi. Più il programma e lo storico delle missioni.',
-      inputSchema: z.object({}),
+      inputSchema: z.object({ profilo: PROFILO }),
       annotations: sola,
     },
-    async () => {
-      const m = await missioneAttiva();
+    async ({ profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const m = await missioneAttiva(pid);
       const av = m ? await avanzamento(m) : null;
-      const storico = await listaMissioni();
+      const storico = await listaMissioni(pid);
+      const { stato: pal } = await leggiPalestra(pid);
       return testo({
+        palestra: {
+          punti: pal.punti,
+          grado: pal.grado.nome,
+          serie: pal.serie,
+          sfida_oggi: pal.oggi,
+          livelli: pal.livelli.map((l) => ({ livello: l.nome, aperto: l.sbloccato, superato: l.superato, risolti: `${l.risolti}/${l.totali}`, ultime: l.ultime })),
+          lezioni_fatte: pal.lezioni.filter((l) => l.fatta).map((l) => l.titolo),
+          medaglie: pal.medaglie.filter((m) => m.presa).map((m) => m.nome),
+        },
         missione_attiva: av
           ? {
               id: av.missione.id,
@@ -381,15 +461,18 @@ export function registraScacchi(server: McpServer) {
       title: 'Bilancio di una missione',
       description:
         'Analisi automatica delle partite di una missione (default: quella attiva o l\'ultima chiusa): errori per fase e per tipo (pezzo in presa, Re in pericolo, occasione mancata, finale, zeitnot) con esempi (partita e ply), vittorie non convertite, stalli, deviazioni dal repertorio e la missione successiva proposta. Usalo prima di scrivere il feedback.',
-      inputSchema: z.object({ id: z.number().int().optional() }),
+      inputSchema: z.object({ profilo: PROFILO, id: z.number().int().optional() }),
       annotations: sola,
     },
-    async ({ id }) => {
-      const tutte = await listaMissioni();
+    async ({ id, profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const tutte = await listaMissioni(pid);
       const m = id ? tutte.find((x) => x.id === id) : tutte.find((x) => x.stato === 'attiva') ?? tutte[0];
       if (!m) return errore('Nessuna missione');
-      const fatti = Object.values(await progressiFinali()).filter((p) => p.completato).map((p) => p.finale_id);
-      return testo({ missione: { id: m.id, titolo: m.titolo, stato: m.stato }, ...(await bilancioMissione(m, fatti)) });
+      const fatti = Object.values(await progressiFinali(pid)).filter((p) => p.completato).map((p) => p.finale_id);
+      const prof = (await listaProfili()).find((x) => x.id === pid);
+      return testo({ missione: { id: m.id, titolo: m.titolo, stato: m.stato }, ...(await bilancioMissione(m, fatti, prof?.repertorio ?? undefined)) });
     }
   );
 
@@ -400,6 +483,7 @@ export function registraScacchi(server: McpServer) {
       description:
         'Salva il feedback del coach sulla missione (lo vede nella pagina Coach). Con chiudi: "completata" o "annullata" chiude la missione; con attiva_prossima avvia la successiva del programma. Chiudi solo dopo la conferma di Mauro.',
       inputSchema: z.object({
+        profilo: PROFILO,
         id: z.number().int(),
         feedback: z.string().min(1),
         chiudi: z.enum(['completata', 'annullata']).optional(),
@@ -407,11 +491,13 @@ export function registraScacchi(server: McpServer) {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ id, feedback, chiudi, attiva_prossima }) => {
+    async ({ id, feedback, chiudi, attiva_prossima, profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
       try {
-        await salvaFeedback(id, feedback);
-        if (chiudi) await chiudiMissione(id, chiudi);
-        const nuova = attiva_prossima ? await attivaProssima() : null;
+        await salvaFeedback(pid, id, feedback);
+        if (chiudi) await chiudiMissione(pid, id, chiudi);
+        const nuova = attiva_prossima ? await attivaProssima(pid) : null;
         return testo({ ok: true, nuova_missione: nuova, pagina: `${baseApp()}/scacchi/coach` });
       } catch (e) {
         return errore((e as Error).message);
@@ -426,6 +512,7 @@ export function registraScacchi(server: McpServer) {
       description:
         'Crea e attiva una missione del coach (annulla quella attiva). linee: id del repertorio da rispettare (vedi scacchi_repertorio); cadenze: time_class chess.com (rapid, blitz, bullet, daily); obiettivi facoltativi. Chiedi conferma a Mauro prima.',
       inputSchema: z.object({
+        profilo: PROFILO,
         titolo: z.string().min(3),
         descrizione: z.string().min(10).describe('Istruzioni chiare: quante partite, a che cadenza, cosa giocare, su cosa concentrarsi'),
         linee: z.array(z.string()).min(1),
@@ -440,9 +527,11 @@ export function registraScacchi(server: McpServer) {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async (a) => {
+    async ({ profilo, ...a }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
       try {
-        const id = await creaMissione({
+        const id = await creaMissione(pid, {
           titolo: a.titolo,
           descrizione: a.descrizione,
           regole: {
@@ -470,13 +559,15 @@ export function registraScacchi(server: McpServer) {
       title: 'Statistiche del gioco di Mauro',
       description:
         'Riepilogo: risultati totali, per colore, cadenza e fascia oraria; aperture per colore con % vittorie; come perde; rating medio per mese; errori per fase ogni 100 mosse, confronto con gli avversari del suo Elo (stesse metriche, differenza di Elo ≤ 150), matti mancati e vantaggi buttati (dalle partite analizzate); stato dei puzzle e dei finali.',
-      inputSchema: z.object({}),
+      inputSchema: z.object({ profilo: PROFILO }),
       annotations: sola,
     },
-    async () => {
-      const s = await statistiche();
-      await sincronizzaPuzzle();
-      const pz = await riepilogoPuzzle();
+    async ({ profilo }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const s = await statistiche(pid);
+      await sincronizzaPuzzle(pid);
+      const pz = await riepilogoPuzzle(pid);
       const p = (x: number, n: number) => (n ? Math.round((x / n) * 100) : null);
       return testo({
         partite: s.totale.n,
@@ -491,7 +582,7 @@ export function registraScacchi(server: McpServer) {
         rating_ultimi_12_mesi: s.ratingMensile.slice(-24),
         errori: s.errori,
         puzzle: pz,
-        finali: await progressiFinali().then((pr) => FINALI.map((f) => ({ id: f.id, titolo: f.titolo, completato: !!pr[f.id]?.completato, record_mosse: pr[f.id]?.migliori ?? null, tentativi: pr[f.id]?.tentativi ?? 0 }))),
+        finali: await progressiFinali(pid).then((pr) => FINALI.map((f) => ({ id: f.id, titolo: f.titolo, completato: !!pr[f.id]?.completato, record_mosse: pr[f.id]?.migliori ?? null, tentativi: pr[f.id]?.tentativi ?? 0 }))),
         pagina: `${baseApp()}/scacchi/statistiche`,
       });
     }
@@ -524,12 +615,14 @@ export function registraScacchi(server: McpServer) {
       description:
         'Apre in chat la scacchiera interattiva della partita, posizionata sul ply indicato: mosse classificate, freccia della mossa migliore, commenti salvati. ' +
         'Mauro può navigare, chiedere "Perché?" su una mossa e provare mosse alternative (valutate dal motore). Usalo quando spieghi una mossa.',
-      inputSchema: z.object({ id: z.number().int(), ply: z.number().int().min(0).optional() }),
+      inputSchema: z.object({ profilo: PROFILO, id: z.number().int(), ply: z.number().int().min(0).optional() }),
       annotations: sola,
       _meta: { ui: { resourceUri: WIDGET_URI } },
     },
-    async ({ id, ply }: { id: number; ply?: number }) => {
-      const p = await leggiPartita(id);
+    async ({ id, ply, profilo }: { id: number; ply?: number; profilo?: number | string }) => {
+      const pid = await pidDi(profilo);
+      if (pid === null) return errore('Profilo non trovato: vedi scacchi_profili');
+      const p = await leggiPartita(pid, id);
       if (!p) return errore('Partita non trovata');
       const dati = datiWidget(p, ply ?? 0);
       const m = ply ? dati.mosse[ply - 1] : null;

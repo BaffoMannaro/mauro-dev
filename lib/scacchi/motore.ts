@@ -171,6 +171,8 @@ export type LivelloBot = {
 /** Sotto 1320 Stockfish non limita l'Elo: uso Skill Level, profondità bassa e scelte casuali tra le alternative. */
 export function livelloBot(elo: number): LivelloBot {
   if (elo >= 1320) return { elo: Math.min(3190, elo), skill: 20, depth: 0, multipv: 1, casuale: 0, movetime: 600 };
+  // 200: per chi ha appena iniziato, quasi sempre una mossa a caso tra le prime dieci.
+  if (elo < 300) return { skill: 0, depth: 1, multipv: 10, casuale: 0.75, movetime: 0 };
   if (elo < 500) return { skill: 0, depth: 1, multipv: 6, casuale: 0.45, movetime: 0 };
   if (elo < 700) return { skill: 0, depth: 1, multipv: 4, casuale: 0.3, movetime: 0 };
   if (elo < 900) return { skill: 2, depth: 2, multipv: 3, casuale: 0.2, movetime: 0 };
@@ -179,6 +181,7 @@ export function livelloBot(elo: number): LivelloBot {
 }
 
 export const BOT = [
+  { elo: 200, nome: 'Primi passi' },
   { elo: 400, nome: 'Principiante' },
   { elo: 600, nome: 'Novizio' },
   { elo: 800, nome: 'Dilettante' },

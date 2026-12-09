@@ -58,17 +58,17 @@ describe('puzzle dai propri errori', () => {
   });
 
   it('sincronizza, mostra e ripete con la ripetizione spaziata', async () => {
-    const id = (await salvaPartita({ fonte: 'pgn', coloreMio: 'w', pgn: MATTO_MANCATO }))!;
-    await salvaReview(id, r);
-    expect(await sincronizzaPuzzle()).toBe(1);
-    expect(await sincronizzaPuzzle()).toBe(0);
-    const [p] = await puzzleDaFare();
+    const id = (await salvaPartita(1, { fonte: 'pgn', coloreMio: 'w', pgn: MATTO_MANCATO }))!;
+    await salvaReview(1, id, r);
+    expect(await sincronizzaPuzzle(1)).toBe(1);
+    expect(await sincronizzaPuzzle(1)).toBe(0);
+    const [p] = await puzzleDaFare(1);
     expect(p.soluzione).toBe('h5f7');
-    expect((await registraTentativo(p.id, true)).livello).toBe(1);
-    expect(await puzzleDaFare()).toHaveLength(0);
-    const ri = await riepilogoPuzzle();
+    expect((await registraTentativo(1, p.id, true)).livello).toBe(1);
+    expect(await puzzleDaFare(1)).toHaveLength(0);
+    const ri = await riepilogoPuzzle(1);
     expect(ri).toMatchObject({ totali: 1, da_fare: 0, risolti: 1 });
-    const s = await statistiche();
+    const s = await statistiche(1);
     expect(s.analizzate).toBe(1);
     expect(s.errori.mattiMancati).toBe(1);
     expect(s.errori.perFase.apertura.gravi).toBeGreaterThanOrEqual(1);

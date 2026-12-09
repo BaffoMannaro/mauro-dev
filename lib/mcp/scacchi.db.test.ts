@@ -34,8 +34,8 @@ beforeAll(async () => {
   await server.connect(a);
   client = new Client({ name: 'c', version: '1.0.0' });
   await client.connect(b);
-  await salvaImpostazioni({ username: 'mauro' });
-  id = (await salvaPartita({
+  await salvaImpostazioni(1, { username: 'mauro' });
+  id = (await salvaPartita(1, {
     fonte: 'pgn',
     pgn: '[White "mauro"]\n[Black "x"]\n[Result "1-0"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0',
   }))!;

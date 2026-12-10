@@ -1,4 +1,5 @@
 // Livelli dei bot di "Gioca contro il computer".
+import { probVittoria, type Valutazione } from './classifica';
 //
 // Taratura del 10/12/2026: ogni livello è stato fatto giocare contro quello sotto con le stesse
 // impostazioni della pagina (Stockfish 19 lite single-thread). Tra due livelli vicini il più forte fa
@@ -21,7 +22,23 @@ export type LivelloBot = {
   casuale: number;
   /** Posizioni da esplorare per mossa (solo col limite di Stockfish; 0 altrimenti). */
   nodi: number;
+  /**
+   * Livelli "umani": il motore valuta tutte le mosse e il bot sbaglia con la frequenza di un giocatore
+   * vero di quel livello (vedi sceltaUmana).
+   */
+  profilo?: ProfiloErrori;
 };
+
+/** Errori ogni 100 mosse, con le soglie della Game Review (classifica.ts). */
+export type ProfiloErrori = { imprecisioni: number; errori: number; gravi: number };
+
+/** Una mossa valutata dal motore, dal punto di vista di chi muove. */
+export type Candidata = { uci: string; eval: Valutazione };
+
+/** Righe chieste al motore per i livelli umani: in pratica tutte le mosse legali. */
+export const MULTIPV_UMANO = 60;
+/** Profondità dei livelli umani: abbastanza per riconoscere un pezzo in presa (0,1-0,3 s a mossa). */
+export const PROFONDITA_UMANO = 8;
 
 export const BOT = [
   { elo: 200, nome: 'Primi passi' },
@@ -44,16 +61,24 @@ export const NODI_BOT = 250_000;
 
 const p = (skill: number, depth: number, multipv: number, casuale: number): LivelloBot => ({ skill, depth, multipv, casuale, nodi: 0 });
 const s = (elo: number): LivelloBot => ({ elo, skill: 20, depth: 0, multipv: 1, casuale: 0, nodi: NODI_BOT });
+const u = (imprecisioni: number, errori: number, gravi: number): LivelloBot => ({
+  skill: 20,
+  depth: PROFONDITA_UMANO,
+  multipv: MULTIPV_UMANO,
+  casuale: 0,
+  nodi: 0,
+  profilo: { imprecisioni, errori, gravi },
+});
 
 /** Impostazioni per ogni livello, in ordine crescente di forza. */
 export const TABELLA: Record<number, LivelloBot> = {
-  200: p(0, 1, 10, 0.75),
-  400: p(0, 1, 8, 0.6),
-  600: p(0, 1, 6, 0.45),
-  800: p(0, 1, 4, 0.3),
-  1000: p(2, 2, 4, 0.25),
-  1200: p(2, 2, 3, 0.2),
-  1400: p(4, 4, 3, 0.12),
+  200: u(14, 15, 18),
+  400: u(12, 11, 13.5),
+  600: u(11, 8, 10),
+  800: u(10, 5.5, 7.5),
+  1000: u(8, 5, 5),
+  1200: p(3, 3, 3, 0.15),
+  1400: p(5, 4, 3, 0.08),
   1600: p(6, 5, 2, 0.06),
   1800: s(1900),
   2000: s(2200),
@@ -78,4 +103,46 @@ export function sceltaBot(liv: LivelloBot, migliore: string, candidati: string[]
   const alt = candidati.filter(Boolean);
   if (alt.length < 2 || caso() >= liv.casuale) return migliore;
   return alt[Math.floor(caso() * alt.length)];
+}
+
+type Fascia = 'buona' | 'imprecisione' | 'errore' | 'grave';
+const DAL_PEGGIORE: Fascia[] = ['grave', 'errore', 'imprecisione', 'buona'];
+
+/** Fascia di una mossa dalla probabilità di vittoria persa, con le soglie della Game Review. */
+export function fasciaErrore(perdita: number): Fascia {
+  if (perdita <= 0.05) return 'buona';
+  if (perdita <= 0.1) return 'imprecisione';
+  if (perdita <= 0.2) return 'errore';
+  return 'grave';
+}
+
+/**
+ * Mossa di un livello umano. Si estrae il tipo di mossa con le frequenze del profilo (errori ogni 100
+ * mosse) e si sceglie una mossa di quel tipo; se nella posizione non ce n'è, si scende al tipo più lieve.
+ * Tra gli errori gravi si sceglie uno dei tre meno pesanti: un pezzo lasciato in presa, non la donna
+ * regalata senza motivo. `caso` restituisce un numero in [0, 1).
+ */
+export function sceltaUmana(candidate: Candidata[], profilo: ProfiloErrori, caso: () => number = Math.random): string | null {
+  const valide = candidate.filter((c) => c?.uci);
+  if (valide.length === 0) return null;
+  const prob = (c: Candidata) => probVittoria(c.eval);
+  const massima = Math.max(...valide.map(prob));
+  const gruppi: Record<Fascia, Candidata[]> = { buona: [], imprecisione: [], errore: [], grave: [] };
+  for (const c of valide) gruppi[fasciaErrore(massima - prob(c))].push(c);
+  const r = caso() * 100;
+  const voluta: Fascia =
+    r < profilo.gravi
+      ? 'grave'
+      : r < profilo.gravi + profilo.errori
+        ? 'errore'
+        : r < profilo.gravi + profilo.errori + profilo.imprecisioni
+          ? 'imprecisione'
+          : 'buona';
+  for (const f of DAL_PEGGIORE.slice(DAL_PEGGIORE.indexOf(voluta))) {
+    if (gruppi[f].length === 0) continue;
+    const ordinate = [...gruppi[f]].sort((a, b) => prob(b) - prob(a));
+    const scelta = f === 'grave' ? ordinate.slice(0, 3) : ordinate;
+    return scelta[Math.floor(caso() * scelta.length)].uci;
+  }
+  return null;
 }

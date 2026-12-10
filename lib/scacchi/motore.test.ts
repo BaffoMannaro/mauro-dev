@@ -125,9 +125,9 @@ describe('Motore.mossaBot', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const m = new Motore();
     const w = FintoWorker.ultimo;
-    const l = TABELLA[200];
+    const l = TABELLA[1200];
     w.risposte.push(['info depth 1 multipv 1 score cp 30 pv e2e4', 'info depth 1 multipv 2 score cp 10 pv a2a3', 'bestmove e2e4']);
-    expect(await m.mossaBot(INIZIO, 200)).toBe('e2e4');
+    expect(await m.mossaBot(INIZIO, 1200)).toBe('e2e4');
     expect(w.comandi).toContain(`setoption name MultiPV value ${l.multipv}`);
     expect(w.comandi).toContain('setoption name UCI_LimitStrength value false');
     expect(w.comandi).toContain(`setoption name Skill Level value ${l.skill}`);
@@ -140,10 +140,41 @@ describe('Motore.mossaBot', () => {
     const m = new Motore();
     FintoWorker.ultimo.risposte.push(['info depth 1 multipv 1 score cp 30 pv e2e4', 'info depth 1 multipv 2 score cp 10 pv a2a3', 'info depth 1 score cp 5 pv h2h3', 'bestmove e2e4']);
     // candidate: [h2h3 (riga senza multipv = 1), a2a3] -> 0.6 * 2 = 1 -> a2a3
-    expect(await m.mossaBot(INIZIO, 200)).toBe('a2a3');
+    expect(await m.mossaBot(INIZIO, 1200)).toBe('a2a3');
   });
 
-  it('livelli alti: limite di forza di Stockfish con il tempo per mossa', async () => {
+  it('livelli umani: valuta tutte le mosse e sceglie con il profilo di errori', async () => {
+    const m = new Motore();
+    const w = FintoWorker.ultimo;
+    const l = TABELLA[200];
+    expect(l.profilo).toBeDefined();
+    const righe = [
+      'info depth 8 multipv 1 score cp 100 pv e2e4 e7e5',
+      'info depth 8 multipv 2 score cp -150 pv f2f3 e7e5',
+      'info depth 8 multipv 3 score cp -300 pv g2g4 d7d5',
+      'bestmove e2e4',
+    ];
+    // Primo numero sotto la soglia degli errori gravi, secondo per la scelta tra i gravi.
+    const numeri = [0, 0];
+    vi.spyOn(Math, 'random').mockImplementation(() => numeri.shift() ?? 0.99);
+    w.risposte.push(righe);
+    expect(await m.mossaBot(INIZIO, 200)).toBe('f2f3');
+    expect(w.comandi).toContain(`setoption name MultiPV value ${l.multipv}`);
+    expect(w.comandi).toContain('setoption name UCI_LimitStrength value false');
+    expect(w.comandi).toContain(`setoption name Skill Level value ${l.skill}`);
+    expect(w.comandi).toContain(`go depth ${l.depth}`);
+    // Numero alto: nessun errore, gioca la migliore.
+    w.risposte.push(righe);
+    expect(await m.mossaBot(INIZIO, 200)).toBe('e2e4');
+  });
+
+  it('livelli umani: senza righe valutate gioca la mossa del motore', async () => {
+    const m = new Motore();
+    FintoWorker.ultimo.risposte.push(['bestmove d2d4']);
+    expect(await m.mossaBot(INIZIO, 400)).toBe('d2d4');
+  });
+
+  it('livelli alti: limite di forza di Stockfish con un numero fisso di posizioni', async () => {
     const m = new Motore();
     const w = FintoWorker.ultimo;
     const l = TABELLA[3000];

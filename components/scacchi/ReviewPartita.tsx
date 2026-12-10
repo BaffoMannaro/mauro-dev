@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import Scacchiera, { type Freccia } from './Scacchiera';
-import { BarraValutazione, GraficoValutazione, ListaMosse, Navigazione } from './Pannelli';
+import Scacchiera, { COLONNA_SCACCHIERA, type Freccia } from './Scacchiera';
+import { BarraValutazione, GraficoValutazione, ListaMosse, Navigazione, StrisciaMosse } from './Pannelli';
 import { Motore } from '@/lib/scacchi/motore';
 import { leggiPgn, type AnalisiPosizione, type Review } from '@/lib/scacchi/partita';
 import { analizzaESalva, PROFONDITA_REVIEW as PROFONDITA } from '@/lib/scacchi/review-client';
@@ -151,47 +151,22 @@ export default function ReviewPartita({ partita }: { partita: PartitaCompleta })
     commento: commenti.has(m.ply),
   }));
 
-  return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-3 md:p-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-      {/* Colonna scacchiera */}
-      <div className="flex flex-col gap-2">
-        <Giocatore nome={nomi[sopra]} acc={review?.accuratezza[sopra] ?? null} sono={colore === sopra} />
-        <div className="flex gap-2">
-          <BarraValutazione v={valutazione} orientamento={orient} />
-          <div className="min-w-0 flex-1">
-            <Scacchiera
-              fen={fen}
-              orientamento={orient}
-              ultima={ultima}
-              frecce={frecce}
-              badge={!esplora && !linea ? mossa?.classificazione ?? null : null}
-              onMossa={onMossaEsplora}
-            />
-          </div>
-        </div>
-        <Giocatore nome={nomi[sotto]} acc={review?.accuratezza[sotto] ?? null} sono={colore === sotto} />
+  const gira = () => setOrient((o) => (o === 'white' ? 'black' : 'white'));
+
+  const progresso = avanzamento !== null && (
+    <div>
+      <p className="mb-1 text-sm text-[#c3c2c1]">Analisi del motore in corso… {Math.round(avanzamento * 100)}%</p>
+      <div className="h-2 overflow-hidden rounded bg-[#3c3a37]">
+        <div className="h-full bg-[#81b64c] transition-all" style={{ width: `${avanzamento * 100}%` }} />
       </div>
+    </div>
+  );
 
-      {/* Pannello laterale */}
-      <aside className="flex flex-col gap-3 rounded-lg bg-[#262421] p-3">
-        <div className="flex items-center justify-between">
-          <h1 className="flex items-center gap-2 text-lg font-bold text-white">
-            <span className="text-[#81b64c]">★</span> Game Review
-          </h1>
-          <Link href="/scacchi" className="text-sm text-[#c3c2c1] hover:text-white">← Partite</Link>
-        </div>
-
-        {avanzamento !== null && (
-          <div>
-            <p className="mb-1 text-sm text-[#c3c2c1]">Analisi del motore in corso… {Math.round(avanzamento * 100)}%</p>
-            <div className="h-2 overflow-hidden rounded bg-[#3c3a37]">
-              <div className="h-full bg-[#81b64c] transition-all" style={{ width: `${avanzamento * 100}%` }} />
-            </div>
-          </div>
-        )}
-
-        {/* Mossa corrente */}
-        {esplora ? (
+  // Giudizio sulla mossa corrente, linea migliore e commento: su mobile stanno sotto la scacchiera,
+  // su schermo largo nel pannello laterale.
+  const dettagli = (
+    <>
+      {esplora ? (
           <div className="rounded bg-[#3c3a37] p-3 text-sm text-[#e8e6e3]">
             <p className="font-semibold text-white">Stai esplorando una variante</p>
             <p className="mt-1 text-[#c3c2c1]">
@@ -257,6 +232,52 @@ export default function ReviewPartita({ partita }: { partita: PartitaCompleta })
             )}
           </div>
         )}
+    </>
+  );
+
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-3 p-2 md:p-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-4">
+      {/* Colonna scacchiera */}
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className={`${COLONNA_SCACCHIERA} flex flex-col gap-2`}>
+          <Giocatore nome={nomi[sopra]} acc={review?.accuratezza[sopra] ?? null} sono={colore === sopra} />
+          <div className="flex gap-1.5 lg:gap-2">
+            <BarraValutazione v={valutazione} orientamento={orient} />
+            <div className="min-w-0 flex-1">
+              <Scacchiera
+                fen={fen}
+                orientamento={orient}
+                ultima={ultima}
+                frecce={frecce}
+                badge={!esplora && !linea ? mossa?.classificazione ?? null : null}
+                onMossa={onMossaEsplora}
+              />
+            </div>
+          </div>
+          <Giocatore nome={nomi[sotto]} acc={review?.accuratezza[sotto] ?? null} sono={colore === sotto} />
+        </div>
+        {/* Mobile: mosse e pulsanti subito sotto la scacchiera, poi il giudizio sulla mossa. Niente da scorrere. */}
+        <div className="flex flex-col gap-2 lg:hidden">
+          <StrisciaMosse mosse={voci} corrente={ply} onSalta={salta} />
+          <Navigazione corrente={ply} totale={totale} onSalta={salta} onGira={gira} tastiera={false} />
+          {progresso}
+          <div className="flex flex-col gap-2 text-sm">{dettagli}</div>
+        </div>
+      </div>
+
+      {/* Pannello laterale (su mobile: grafico e impostazioni, in fondo) */}
+      <aside className="flex flex-col gap-3 rounded-lg bg-[#262421] p-3">
+        <div className="flex items-center justify-between">
+          <h1 className="flex items-center gap-2 text-lg font-bold text-white">
+            <span className="text-[#81b64c]">★</span> Game Review
+          </h1>
+          <Link href="/scacchi" className="text-sm text-[#c3c2c1] hover:text-white">← Partite</Link>
+        </div>
+
+        <div className="hidden flex-col gap-3 lg:flex">
+          {progresso}
+          {dettagli}
+        </div>
 
         {review && (
           <GraficoValutazione
@@ -267,8 +288,10 @@ export default function ReviewPartita({ partita }: { partita: PartitaCompleta })
           />
         )}
 
-        <ListaMosse mosse={voci} corrente={ply} onSalta={salta} />
-        <Navigazione corrente={ply} totale={totale} onSalta={salta} onGira={() => setOrient((o) => (o === 'white' ? 'black' : 'white'))} />
+        <div className="hidden flex-col gap-3 lg:flex">
+          <ListaMosse mosse={voci} corrente={ply} onSalta={salta} />
+          <Navigazione corrente={ply} totale={totale} onSalta={salta} onGira={gira} />
+        </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-[#3c3a37] pt-2 text-xs text-[#8b8987]">
           <span>Io ero:</span>

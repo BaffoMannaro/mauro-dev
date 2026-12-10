@@ -4,6 +4,7 @@
 import { Chess } from 'chess.js';
 import type { Valutazione } from './classifica';
 import type { AnalisiPosizione } from './partita';
+import { livelloBot, sceltaBot } from './livelli-bot';
 
 const PERCORSO = '/scacchi/engine/stockfish-19-lite-single.js';
 
@@ -132,7 +133,7 @@ export class Motore {
       this.invia(`position fen ${fen}`);
       const candidati: string[] = [];
       const best = await this.attendi(
-        liv.elo ? `go movetime ${liv.movetime}` : `go depth ${liv.depth}`,
+        liv.elo ? `go nodes ${liv.nodi}` : `go depth ${liv.depth}`,
         (r) => r.startsWith('bestmove'),
         (r) => {
           const l = leggiInfo(r);
@@ -142,11 +143,7 @@ export class Motore {
       const m = best.split(' ')[1];
       if (!m || m === '(none)') return null;
       // Ai livelli bassi a volte sceglie una delle alternative: errori "umani".
-      if (!liv.elo && Math.random() < liv.casuale && candidati.length > 1) {
-        const alt = candidati.filter(Boolean);
-        return alt[Math.floor(Math.random() * alt.length)];
-      }
-      return m;
+      return sceltaBot(liv, m, candidati);
     });
   }
 
@@ -158,40 +155,3 @@ export class Motore {
     this.w.terminate();
   }
 }
-
-export type LivelloBot = {
-  elo?: number;
-  skill: number;
-  depth: number;
-  multipv: number;
-  casuale: number;
-  movetime: number;
-};
-
-/** Sotto 1320 Stockfish non limita l'Elo: uso Skill Level, profondità bassa e scelte casuali tra le alternative. */
-export function livelloBot(elo: number): LivelloBot {
-  if (elo >= 1320) return { elo: Math.min(3190, elo), skill: 20, depth: 0, multipv: 1, casuale: 0, movetime: 600 };
-  // 200: per chi ha appena iniziato, quasi sempre una mossa a caso tra le prime dieci.
-  if (elo < 300) return { skill: 0, depth: 1, multipv: 10, casuale: 0.75, movetime: 0 };
-  if (elo < 500) return { skill: 0, depth: 1, multipv: 6, casuale: 0.45, movetime: 0 };
-  if (elo < 700) return { skill: 0, depth: 1, multipv: 4, casuale: 0.3, movetime: 0 };
-  if (elo < 900) return { skill: 2, depth: 2, multipv: 3, casuale: 0.2, movetime: 0 };
-  if (elo < 1100) return { skill: 4, depth: 3, multipv: 3, casuale: 0.12, movetime: 0 };
-  return { skill: 6, depth: 5, multipv: 2, casuale: 0.06, movetime: 0 };
-}
-
-export const BOT = [
-  { elo: 200, nome: 'Primi passi' },
-  { elo: 400, nome: 'Principiante' },
-  { elo: 600, nome: 'Novizio' },
-  { elo: 800, nome: 'Dilettante' },
-  { elo: 1000, nome: 'Circolo' },
-  { elo: 1200, nome: 'Agonista' },
-  { elo: 1400, nome: 'Esperto' },
-  { elo: 1600, nome: 'Avanzato' },
-  { elo: 1800, nome: 'Candidato Maestro' },
-  { elo: 2000, nome: 'Maestro' },
-  { elo: 2200, nome: 'Maestro FIDE' },
-  { elo: 2500, nome: 'Grande Maestro' },
-  { elo: 3000, nome: 'Motore' },
-];

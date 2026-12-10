@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
-import Scacchiera, { type Freccia } from './Scacchiera';
+import Scacchiera, { COLONNA_SCACCHIERA, type Freccia } from './Scacchiera';
 import { suonoMossa } from './suoni';
 import { mossaGiusta, type PuzzlePalestra } from '@/lib/scacchi/palestra';
 
@@ -129,7 +129,7 @@ export default function EserciziPalestra({ livello, nome, spiega, esercizi }: { 
 
   return (
     <div className="mx-auto grid max-w-6xl gap-2 p-2 md:gap-4 md:p-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div>
+      <div className={COLONNA_SCACCHIERA}>
         <Scacchiera fen={fen} orientamento={chi === 'w' ? 'white' : 'black'} ultima={ultima} frecce={frecce} evidenzia={evidenzia} onMossa={finito ? undefined : onMossa} muove={stato === 'gioca' || stato === 'sbagliato' ? chi : null} id="palestra" />
       </div>
       <aside className="flex flex-col gap-3 rounded-lg bg-[#262421] p-3 text-sm text-[#c3c2c1]">

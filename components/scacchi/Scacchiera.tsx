@@ -11,7 +11,13 @@ export const CASA_CHIARA = '#ebecd0';
 export const CASA_SCURA = '#739552';
 const EVIDENZA = 'rgba(255, 255, 51, 0.5)';
 
-export type Freccia = { da: string; a: string; colore?: string };
+/**
+ * Colonna della scacchiera su mobile: la scacchiera non supera l'altezza dello schermo meno
+ * intestazione, menu, nomi dei giocatori e pulsanti, così resta tutta in vista anche in orizzontale.
+ */
+export const COLONNA_SCACCHIERA = 'mx-auto w-full max-lg:max-w-[max(260px,calc(100svh_-_17rem))]';
+
+export type Freccia ={ da: string; a: string; colore?: string };
 
 type Props = {
   fen: string;
@@ -88,7 +94,9 @@ export default function Scacchiera({ fen, orientamento = 'white', ultima, frecce
   const badgeCasa = badge && ultima ? ultima.slice(2, 4) : null;
 
   return (
-    <div className="relative select-none" style={{ touchAction: 'none' }}>
+    // Il blocco dello scorrimento serve solo a trascinare i pezzi: quando non si può muovere
+    // (turno del bot, partita finita) il dito sulla scacchiera fa scorrere la pagina.
+    <div className="relative select-none" style={{ touchAction: puoMuovere ? 'none' : 'manipulation' }}>
       <Chessboard
         options={{
           id,

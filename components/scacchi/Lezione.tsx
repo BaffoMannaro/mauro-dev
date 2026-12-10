@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import Scacchiera, { type Freccia } from './Scacchiera';
+import Scacchiera, { COLONNA_SCACCHIERA, type Freccia } from './Scacchiera';
 import { Navigazione } from './Pannelli';
 import { suonoMossa } from './suoni';
 import { apertura } from '@/lib/scacchi/partita';
@@ -140,8 +140,8 @@ export default function Lezione({ linea, livello }: { linea: Linea; livello: num
   );
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-3 md:p-5 lg:grid-cols-[minmax(0,1fr)_400px]">
-      <div className="flex flex-col gap-2">
+    <div className="mx-auto grid max-w-6xl gap-3 p-2 md:gap-4 md:p-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+      <div className={`${COLONNA_SCACCHIERA} flex flex-col gap-2`}>
         <Scacchiera
           fen={pos[passo].fen}
           orientamento={orient}

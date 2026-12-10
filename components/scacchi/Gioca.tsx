@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import Scacchiera from './Scacchiera';
-import { ListaMosse, Navigazione } from './Pannelli';
-import { BOT, Motore } from '@/lib/scacchi/motore';
+import Scacchiera, { COLONNA_SCACCHIERA } from './Scacchiera';
+import { ListaMosse, Navigazione, StrisciaMosse } from './Pannelli';
+import { Motore } from '@/lib/scacchi/motore';
+import { BOT } from '@/lib/scacchi/livelli-bot';
 import { apertura } from '@/lib/scacchi/partita';
 import { suonoMossa } from './suoni';
 
@@ -88,6 +89,8 @@ export default function Gioca({ nome = "Io", eloIniziale = 1200 }: { nome?: stri
     setVista(null);
     setEsito(null);
     setStato('gioco');
+    // Su mobile il pulsante Gioca è in fondo all'elenco dei bot: si riparte dalla scacchiera.
+    window.scrollTo({ top: 0 });
     if (col === 'b') void turnoBot([]);
   }
 
@@ -152,27 +155,71 @@ export default function Gioca({ nome = "Io", eloIniziale = 1200 }: { nome?: stri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stato]);
 
+  // Su mobile l'esito sta sotto la scacchiera: a fine partita lo si porta in vista una volta sola.
+  const esitoMobile = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stato === 'fine') esitoMobile.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [stato]);
+
   const plyMostrato = vista ?? mosse.length;
   const fenMostrata = plyMostrato === 0 ? new Chess().fen() : storia[plyMostrato - 1]?.after ?? gioco.fen();
   const ultima = plyMostrato > 0 ? mosse[plyMostrato - 1] : null;
   const bot = BOT.find((b) => b.elo === elo);
 
+  const vai = (p: number) => setVista(p >= mosse.length ? null : Math.max(0, p));
+  const voci = storia.map((m, i) => ({ ply: i + 1, san: m.san }));
+
+  // Abbandono o esito con i pulsanti per la review: su mobile sotto la scacchiera, su schermo largo nel pannello.
+  const comandi =
+    stato === 'gioco' ? (
+      <div className="flex gap-2">
+        <button onClick={abbandona} className="flex-1 rounded bg-[#3c3a37] py-2 hover:bg-[#484644]">Abbandona</button>
+      </div>
+    ) : stato === 'fine' ? (
+      <div className="rounded bg-[#3c3a37] p-3 text-center">
+        <p className="text-lg font-bold text-white">
+          {esito?.risultato === '1/2-1/2' ? 'Patta' : (esito?.risultato === '1-0') === (colore === 'w') ? 'Hai vinto!' : 'Hai perso'}
+        </p>
+        <p className="mb-3">{esito?.motivo}</p>
+        <div className="flex gap-2">
+          <button onClick={salvaERivedi} disabled={salvando || mosse.length < 2} className="flex-1 rounded bg-[#81b64c] py-2 font-bold text-white disabled:opacity-50">
+            {salvando ? 'Salvo…' : 'Game Review'}
+          </button>
+          <button onClick={() => { setStato('scelta'); window.scrollTo({ top: 0 }); }} className="flex-1 rounded bg-[#262421] py-2">Nuova partita</button>
+        </div>
+      </div>
+    ) : null;
+
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-3 md:p-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="flex flex-col gap-2">
-        <Riga nome={stato === 'scelta' ? 'Avversario' : `${bot?.nome ?? 'Bot'} (${elo})`} nota={pensa ? 'sta pensando…' : null} />
-        <Scacchiera
-          fen={fenMostrata}
-          orientamento={colore === 'b' && stato !== 'scelta' ? 'black' : 'white'}
-          ultima={ultima}
-          onMossa={stato === 'gioco' ? onMossa : undefined}
-          muove={stato === 'gioco' && !pensa && vista === null ? colore : null}
-          id="gioca"
-        />
-        <Riga nome={nome} />
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-3 p-2 md:p-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-4">
+      {/* Su mobile, prima di iniziare, la scacchiera vuota non serve: si vedono subito i bot e il pulsante Gioca. */}
+      <div className={`min-w-0 flex-col gap-2 ${stato === 'scelta' ? 'hidden lg:flex' : 'flex'}`}>
+        <div className={`${COLONNA_SCACCHIERA} flex flex-col gap-2`}>
+          <Riga nome={stato === 'scelta' ? 'Avversario' : `${bot?.nome ?? 'Bot'} (${elo})`} nota={pensa ? 'sta pensando…' : null} />
+          <Scacchiera
+            fen={fenMostrata}
+            orientamento={colore === 'b' && stato !== 'scelta' ? 'black' : 'white'}
+            ultima={ultima}
+            onMossa={stato === 'gioco' ? onMossa : undefined}
+            muove={stato === 'gioco' && !pensa && vista === null ? colore : null}
+            id="gioca"
+          />
+          <Riga nome={nome} />
+        </div>
+        {stato !== 'scelta' && (
+          <div className="flex flex-col gap-2 text-sm text-[#c3c2c1] lg:hidden">
+            <StrisciaMosse mosse={voci} corrente={plyMostrato} onSalta={vai} />
+            <Navigazione corrente={plyMostrato} totale={mosse.length} onSalta={vai} tastiera={false} />
+            {vista !== null && stato === 'gioco' && (
+              <button onClick={() => setVista(null)} className="rounded bg-[#81b64c] py-2 font-semibold text-white">Torna alla posizione attuale</button>
+            )}
+            <div ref={esitoMobile}>{comandi}</div>
+            {ap && <p className="rounded bg-[#262421] px-2 py-1 text-xs">{ap}</p>}
+          </div>
+        )}
       </div>
 
-      <aside className="flex flex-col gap-3 rounded-lg bg-[#262421] p-3 text-sm text-[#c3c2c1]">
+      <aside className={`flex-col gap-3 rounded-lg bg-[#262421] p-3 text-sm text-[#c3c2c1] ${stato === 'scelta' ? 'flex' : 'hidden lg:flex'}`}>
         <div className="flex items-center justify-between">
           <h1 className="text-lg font-bold text-white">Gioca contro il computer</h1>
           <Link href="/scacchi" className="hover:text-white">← Partite</Link>
@@ -206,36 +253,15 @@ export default function Gioca({ nome = "Io", eloIniziale = 1200 }: { nome?: stri
               Gioca
             </button>
             <p className="text-[11px] text-[#8b8987]">
-              Sotto 1320 Elo il motore non ha un limite ufficiale: i livelli bassi usano profondità ridotta e qualche mossa imprecisa voluta.
+              Livelli tarati facendo giocare i bot tra loro: ognuno batte quello sotto circa 3 volte su 4. Fino a 1600 il motore guarda poche mosse avanti e ogni tanto sbaglia apposta; sopra usa il limite di forza di Stockfish.
             </p>
           </>
         ) : (
           <>
             {ap && <p className="rounded bg-[#3c3a37] px-2 py-1 text-xs">{ap}</p>}
-            <ListaMosse
-              mosse={storia.map((m, i) => ({ ply: i + 1, san: m.san }))}
-              corrente={plyMostrato}
-              onSalta={(p) => setVista(p >= mosse.length ? null : p)}
-            />
-            <Navigazione corrente={plyMostrato} totale={mosse.length} onSalta={(p) => setVista(p >= mosse.length ? null : Math.max(0, p))} />
-            {stato === 'gioco' ? (
-              <div className="flex gap-2">
-                <button onClick={abbandona} className="flex-1 rounded bg-[#3c3a37] py-2 hover:bg-[#484644]">Abbandona</button>
-              </div>
-            ) : (
-              <div className="rounded bg-[#3c3a37] p-3 text-center">
-                <p className="text-lg font-bold text-white">
-                  {esito?.risultato === '1/2-1/2' ? 'Patta' : (esito?.risultato === '1-0') === (colore === 'w') ? 'Hai vinto!' : 'Hai perso'}
-                </p>
-                <p className="mb-3">{esito?.motivo}</p>
-                <div className="flex gap-2">
-                  <button onClick={salvaERivedi} disabled={salvando || mosse.length < 2} className="flex-1 rounded bg-[#81b64c] py-2 font-bold text-white disabled:opacity-50">
-                    {salvando ? 'Salvo…' : 'Game Review'}
-                  </button>
-                  <button onClick={() => setStato('scelta')} className="flex-1 rounded bg-[#262421] py-2">Nuova partita</button>
-                </div>
-              </div>
-            )}
+            <ListaMosse mosse={voci} corrente={plyMostrato} onSalta={vai} />
+            <Navigazione corrente={plyMostrato} totale={mosse.length} onSalta={vai} />
+            {comandi}
           </>
         )}
       </aside>

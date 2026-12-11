@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 // Rotte di gestione dei profili (solo Mauro), uscita del giocatore e link di accesso.
 
@@ -142,7 +142,7 @@ describe('azioni su un profilo esistente', () => {
     const res = await azione(post({ azione: 'usa', id: mina }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    const c = res.cookies.get(COOKIE_PROFILO)!;
+    const c = (res as NextResponse).cookies.get(COOKIE_PROFILO)!;
     expect(c.value).toBe(String(mina));
     expect(c.httpOnly).toBe(true);
     expect(c.sameSite).toBe('lax');

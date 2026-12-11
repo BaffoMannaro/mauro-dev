@@ -14,9 +14,11 @@
 #        si ferma, RIPRENDI=1 salta i gruppi già misurati.
 # Avanzamento: tail -f reports/mutanti-diff.log (una riga ogni 10 secondi).
 # Test collegati: TEST_COLLEGATI=1 npm run mutanti fa girare, per ogni gruppo, solo i test che
-#        importano i file del gruppo (anche passando per altri moduli), esclusi test/collaudo e
-#        test/sicurezza-collaudo, che caricano tutta l'app e rendono lento ogni mutante. Spenta
-#        di base. Il punteggio può solo risultare più basso del reale (errore prudente).
+#        importano i file del gruppo (anche passando per altri moduli), collaudo compreso.
+#        La risalita non passa dai moduli raccoglitore in HUB_COLLEGATI (predefiniti: il registro
+#        di tutti i tool MCP e la sua rotta): i test che li importano coprono ogni tool solo
+#        perché lo registrano e rendono lento ogni mutante. Spenta di base. Il punteggio può solo
+#        risultare più basso del reale (errore prudente).
 # Qui i test con il database usano PGlite in memoria (un database per processo): Stryker li
 # lancia tutti. I mutanti statici (costanti a livello di modulo) si ignorano: rilancerebbero
 # la suite intera per ognuno.
@@ -30,6 +32,7 @@ SOGLIA="${SOGLIA:-70}"
 RIGHE_GRUPPO="${RIGHE_GRUPPO:-800}"
 RIPRENDI="${RIPRENDI:-0}"
 TEST_COLLEGATI="${TEST_COLLEGATI:-0}"
+HUB_COLLEGATI="${HUB_COLLEGATI:-lib/mcp/tools.ts app/api/mcp/route.ts}"
 STRYKER_DIR="${STRYKER_DIR:-$HOME/officina-claude/strumenti-stryker}"
 CORE="$STRYKER_DIR/node_modules/@stryker-mutator/core/bin/stryker.js"
 RUNNER="$STRYKER_DIR/node_modules/@stryker-mutator/vitest-runner/dist/src/index.js"
@@ -88,9 +91,10 @@ while IFS= read -r GRUPPO; do
   if [ "$RIPRENDI" = 1 ] && [ -f "$RAPPORTO" ]; then echo "Gruppo $N di $TOT_GRUPPI: già misurato."; continue; fi
   echo "Gruppo $N di $TOT_GRUPPI ($(echo $GRUPPO | wc -w | tr -d ' ') file): prova dei mutanti in corso..."
   if [ "$TEST_COLLEGATI" = 1 ]; then
-    TEST_GRUPPO="$(python3 -I - $GRUPPO <<'PY3'
+    TEST_GRUPPO="$(HUB="$HUB_COLLEGATI" python3 -I - $GRUPPO <<'PY3'
 import os, re, subprocess, sys
 gruppo = set(sys.argv[1:])
+hub = set(os.environ.get("HUB", "").split()) - gruppo
 tutti = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.ts", "*.tsx"],
                        capture_output=True, text=True, check=True).stdout.split()
 tutti = [f for f in tutti if not f.startswith("node_modules/") and os.path.isfile(f)]
@@ -113,8 +117,8 @@ for f in tutti:
 visti, coda = set(gruppo), list(gruppo)
 while coda:
     for i in chi_importa.get(coda.pop(), ()):
-        if i not in visti: visti.add(i); coda.append(i)
-print(" ".join(sorted(f for f in visti if f.endswith(".test.ts") and not f.startswith("test/"))))
+        if i not in visti and i not in hub: visti.add(i); coda.append(i)
+print(" ".join(sorted(f for f in visti if f.endswith(".test.ts"))))
 PY3
 )"
     if [ -z "$TEST_GRUPPO" ]; then
@@ -164,7 +168,7 @@ PY2
     echo "Stryker si è fermato con un errore nel gruppo $N: vedi $LOG (RIPRENDI=1 per ripartire da qui)" >&2; exit 2; }
 done <<< "$GRUPPI"
 
-if [ "$TEST_COLLEGATI" = 1 ]; then echo "Misura con i soli test collegati (collaudo escluso): il punteggio reale può essere più alto."; fi
+if [ "$TEST_COLLEGATI" = 1 ]; then echo "Misura con i soli test collegati (collaudo incluso, esclusi i raccoglitori: $HUB_COLLEGATI): il punteggio reale può essere più alto."; fi
 python3 -I - "$SOGLIA" "$SENZA" "$CARTELLA"/diff-*.json <<'PY'
 import json, sys
 soglia, senza_test, *rapporti = sys.argv[1:]; soglia = float(soglia)

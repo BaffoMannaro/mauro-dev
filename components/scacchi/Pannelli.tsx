@@ -67,12 +67,29 @@ export function GraficoValutazione({
 
 export type VoceMossa = { ply: number; san: string; classificazione?: Classificazione | null; commento?: boolean };
 
+/**
+ * Tiene in vista la mossa corrente scorrendo SOLO il riquadro delle mosse.
+ * scrollIntoView farebbe scorrere anche la pagina: su mobile, a ogni mossa, la scacchiera usciva dallo schermo.
+ */
+function tieniInVista(box: HTMLElement | null, orizzontale = false) {
+  if (!box) return;
+  const el = box.querySelector<HTMLElement>('[data-attiva="1"]');
+  if (orizzontale) {
+    box.scrollTo({ left: el ? el.offsetLeft - box.clientWidth / 2 + el.offsetWidth / 2 : 0 });
+    return;
+  }
+  if (!el) {
+    box.scrollTop = 0;
+    return;
+  }
+  if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop;
+  else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight;
+}
+
 /** Lista mosse a due colonne; evidenzia la mossa corrente e la tiene in vista. */
 export function ListaMosse({ mosse, corrente, onSalta }: { mosse: VoceMossa[]; corrente: number; onSalta: (ply: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector('[data-attiva="1"]')?.scrollIntoView({ block: 'nearest' });
-  }, [corrente]);
+  useEffect(() => tieniInVista(ref.current), [corrente, mosse.length]);
   const righe: [VoceMossa, VoceMossa | undefined][] = [];
   for (let i = 0; i < mosse.length; i += 2) righe.push([mosse[i], mosse[i + 1]]);
   const cella = (m?: VoceMossa) =>
@@ -96,13 +113,41 @@ export function ListaMosse({ mosse, corrente, onSalta }: { mosse: VoceMossa[]; c
       <span />
     );
   return (
-    <div ref={ref} className="max-h-72 overflow-y-auto text-sm">
+    <div ref={ref} className="relative max-h-72 overflow-y-auto text-sm">
       {righe.map(([a, b], i) => (
         <div key={i} className={`grid grid-cols-[2.5rem_1fr_1fr] items-center px-2 py-0.5 ${i % 2 ? 'bg-[#2a2825]' : ''}`}>
           <span className="text-[#8b8987]">{i + 1}.</span>
           {cella(a)}
           {cella(b)}
         </div>
+      ))}
+    </div>
+  );
+}
+
+/** Mosse su una riga sola che scorre in orizzontale: su mobile sta sotto la scacchiera. */
+export function StrisciaMosse({ mosse, corrente, onSalta }: { mosse: VoceMossa[]; corrente: number; onSalta: (ply: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => tieniInVista(ref.current, true), [corrente, mosse.length]);
+  return (
+    <div ref={ref} className="relative flex min-h-9 items-center gap-0.5 overflow-x-auto whitespace-nowrap rounded bg-[#262421] px-1 py-1 text-sm [scrollbar-width:none]">
+      {mosse.length === 0 && <span className="px-2 text-[#8b8987]">Nessuna mossa</span>}
+      {mosse.map((m) => (
+        <button
+          key={m.ply}
+          data-attiva={m.ply === corrente ? '1' : '0'}
+          onClick={() => onSalta(m.ply)}
+          className={`flex shrink-0 items-center gap-1 rounded px-1.5 py-1 font-semibold ${m.ply === corrente ? 'bg-[#484644] text-white' : 'text-[#c3c2c1]'}`}
+        >
+          {m.ply % 2 === 1 && <span className="font-normal text-[#8b8987]">{(m.ply + 1) / 2}.</span>}
+          {m.classificazione && SIMBOLI[m.classificazione] && (
+            <span className="text-[11px] font-black" style={{ color: COLORI[m.classificazione] }}>
+              {SIMBOLI[m.classificazione]}
+            </span>
+          )}
+          <span>{m.san}</span>
+          {m.commento && <span className="text-[10px] text-[#81b64c]">●</span>}
+        </button>
       ))}
     </div>
   );
@@ -137,7 +182,7 @@ export function Navigazione({
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [corrente, totale, onSalta, tastiera]);
-  const b = 'flex-1 rounded bg-[#3c3a37] py-2 text-lg text-[#c3c2c1] hover:bg-[#484644] disabled:opacity-40';
+  const b = 'flex-1 rounded bg-[#3c3a37] py-2.5 text-lg lg:py-2 text-[#c3c2c1] hover:bg-[#484644] disabled:opacity-40';
   return (
     <div className="flex gap-1">
       <button className={b} onClick={() => onSalta(0)} disabled={corrente === 0} aria-label="Inizio">⏮</button>

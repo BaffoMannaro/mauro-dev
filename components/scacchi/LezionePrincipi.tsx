@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
-import Scacchiera, { type Freccia } from './Scacchiera';
+import Scacchiera, { COLONNA_SCACCHIERA, type Freccia } from './Scacchiera';
 import { suonoMossa } from './suoni';
 import { leggiSegni, type ColoreSegno } from '@/lib/scacchi/repertorio';
 import type { LezioneBase } from '@/lib/scacchi/lezioni-base';
@@ -76,7 +76,7 @@ export default function LezionePrincipi({ lezione, prossima }: { lezione: Lezion
   const fen = dopo?.fen ?? vista.fen;
   return (
     <div className="mx-auto grid max-w-6xl gap-2 p-2 md:gap-4 md:p-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <div>
+      <div className={COLONNA_SCACCHIERA}>
         <Scacchiera
           fen={fen}
           orientamento={d && vista.turno === 'b' ? 'black' : 'white'}

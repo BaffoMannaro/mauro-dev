@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import Scacchiera, { type Freccia } from './Scacchiera';
+import Scacchiera, { COLONNA_SCACCHIERA, type Freccia } from './Scacchiera';
 import { BarraValutazione } from './Pannelli';
 import { suonoMossa } from './suoni';
 import { Motore } from '@/lib/scacchi/motore';
@@ -128,8 +128,8 @@ export default function FinaleGioco({ finale, progresso }: { finale: Finale; pro
   const evidenzia = Object.fromEntries(segni.flatMap((s) => ('casa' in s ? [[s.casa, COLORE_SEGNO[s.c]]] : [])));
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-3 md:p-5 lg:grid-cols-[minmax(0,1fr)_400px]">
-      <div className="flex gap-2">
+    <div className="mx-auto grid max-w-6xl gap-3 p-2 md:gap-4 md:p-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+      <div className={`${COLONNA_SCACCHIERA} flex gap-1.5 lg:gap-2`}>
         <BarraValutazione v={valutazione} orientamento={orient} />
         <div className="min-w-0 flex-1">
           <Scacchiera

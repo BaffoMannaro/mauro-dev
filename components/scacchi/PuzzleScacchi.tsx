@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Chess } from 'chess.js';
-import Scacchiera, { type Freccia } from './Scacchiera';
+import Scacchiera, { COLONNA_SCACCHIERA, type Freccia } from './Scacchiera';
 import { suonoMossa } from './suoni';
 import type { Puzzle } from '@/lib/scacchi/puzzle';
 
@@ -94,8 +94,8 @@ export default function PuzzleScacchi({ puzzle, riepilogo }: { puzzle: Puzzle[];
   }
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-3 md:p-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <div>
+    <div className="mx-auto grid max-w-6xl gap-3 p-2 md:gap-4 md:p-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className={COLONNA_SCACCHIERA}>
         <Scacchiera fen={fen} orientamento={p.colore === 'w' ? 'white' : 'black'} ultima={ultima} frecce={frecce} evidenzia={evidenzia} onMossa={finito ? undefined : onMossa} muove={finito ? null : p.colore} id="puzzle" />
       </div>
       <aside className="flex flex-col gap-3 rounded-lg bg-[#262421] p-3 text-sm text-[#c3c2c1]">

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // calcolaStatistiche su righe costruite a mano: ogni numero è contato dal test.
 
@@ -62,7 +62,9 @@ const RIGHE = [R1, R2, R3, R4, R5, R6];
 const e = (n: number, v: number, p: number, x: number) => ({ n, v, p, x });
 
 describe('calcolaStatistiche', () => {
-  const s = calcolaStatistiche(RIGHE);
+  // Calcolato dentro ogni test: così la copertura per test (Stryker) vede chi esegue cosa.
+  let s: ReturnType<typeof calcolaStatistiche>;
+  beforeEach(() => { s = calcolaStatistiche(RIGHE); });
 
   it('esiti per totale, colore, cadenza e anno', () => {
     expect(s.totale).toEqual(e(6, 2, 3, 1));

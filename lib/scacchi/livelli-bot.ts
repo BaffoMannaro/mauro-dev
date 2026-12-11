@@ -1,12 +1,18 @@
 // Livelli dei bot di "Gioca contro il computer".
 import { cpEquivalente, probVittoria, type Valutazione } from './classifica';
 //
-// Taratura del 10/12/2026: ogni livello è stato fatto giocare contro quello sotto con le stesse
-// impostazioni della pagina (Stockfish 19 lite single-thread). Tra due livelli vicini il più forte fa
-// circa 3 punti su 4 (circa 200 punti Elo di differenza). Ancora: il bot 200 è il livello di chi ha
-// appena iniziato (circa 200 su chess.com). Prima della taratura il bot 1400 perdeva 19 partite su 20
-// contro il 1200: il limite di forza di Stockfish, con questo motore e 0,6 secondi a mossa, gioca molto
-// più debole del numero che dichiara.
+// Taratura del 10-11/12/2026.
+// - Da 200 a 1600 i bot sbagliano come persone vere di quel livello: frequenza di imprecisioni, errori ed
+//   errori gravi presa dalle partite analizzate di Mauro e Mina (circa 200, 850 e 1000 su chess.com) e
+//   interpolata tra un livello e l'altro. Verifica: partite tra bot analizzate con la Game Review; a 200,
+//   800 e 1000 errori gravi e accuratezza coincidono con quelli umani (es. 800: 7,3 errori gravi ogni 100
+//   mosse contro 7,7). I numeri del profilo sono più alti di quelli misurati perché nelle posizioni già
+//   decise nessuna mossa conta come errore.
+// - Da 1800 in su il limite di forza di Stockfish, con un numero fisso di posizioni per mossa. Il limite
+//   2000 fa il 77% contro il bot umano 1600 (circa 200 punti sopra), per questo il livello 1800 lo usa.
+// - Ogni livello batte quello sotto (partite tra bot, 40 per coppia).
+// Prima della taratura i bot bassi non sbagliavano mai di grosso (il "400" metteva in difficoltà anche un
+// giocatore 880 di chess.com) e il "1400" perdeva 19 partite su 20 contro il "1200".
 
 export type LivelloBot = {
   /**
@@ -76,7 +82,7 @@ export const TABELLA: Record<number, LivelloBot> = {
   1200: u(10, 4.5, 6.5),
   1400: u(8, 3.5, 4),
   1600: u(6, 2.5, 2.5),
-  1800: s(1900),
+  1800: s(2000),
   2000: s(2200),
   2200: s(2500),
   2500: s(2800),

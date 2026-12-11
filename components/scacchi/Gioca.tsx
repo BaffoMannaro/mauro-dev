@@ -253,7 +253,7 @@ export default function Gioca({ nome = "Io", eloIniziale = 1200 }: { nome?: stri
               Gioca
             </button>
             <p className="text-[11px] text-[#8b8987]">
-              Livelli tarati facendo giocare i bot tra loro: ognuno batte quello sotto circa 3 volte su 4. Fino a 1600 il motore guarda poche mosse avanti e ogni tanto sbaglia apposta; sopra usa il limite di forza di Stockfish.
+              Fino a 1600 i bot sbagliano come giocatori veri di quel livello (stessa frequenza di imprecisioni, errori e pezzi lasciati in presa, misurata sulle partite analizzate); da 1800 in su gioca Stockfish con il suo limite di forza.
             </p>
           </>
         ) : (

@@ -13,7 +13,7 @@ import { suonoMossa } from './suoni';
 
 type Stato = 'scelta' | 'gioco' | 'fine';
 
-export default function Gioca({ nome = "Io", eloIniziale = 1200 }: { nome?: string; eloIniziale?: number }) {
+export default function Gioca({ nome = "Io", eloIniziale = 1200, principiante = false }: { nome?: string; eloIniziale?: number; principiante?: boolean }) {
   const router = useRouter();
   const [elo, setElo] = useState(eloIniziale);
   const [scelta, setScelta] = useState<'w' | 'b' | 'r'>('w');
@@ -172,7 +172,17 @@ export default function Gioca({ nome = "Io", eloIniziale = 1200 }: { nome?: stri
   // Abbandono o esito con i pulsanti per la review: su mobile sotto la scacchiera, su schermo largo nel pannello.
   const comandi =
     stato === 'gioco' ? (
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2">
+        {principiante && (
+          <div className="rounded bg-[#3c3a37] p-3 text-sm">
+            <p className="font-bold text-white">Prima di ogni mossa</p>
+            <ol className="mt-1 list-decimal pl-5">
+              <li>Posso dare scacco o mangiare qualcosa?</li>
+              <li>Cosa minaccia l&apos;avversario con l&apos;ultima mossa?</li>
+              <li>Il pezzo che muovo resta protetto?</li>
+            </ol>
+          </div>
+        )}
         <button onClick={abbandona} className="flex-1 rounded bg-[#3c3a37] py-2 hover:bg-[#484644]">Abbandona</button>
       </div>
     ) : stato === 'fine' ? (

@@ -1,6 +1,7 @@
 import BANCA from './palestra.json';
 import { LEZIONI_BASE } from './lezioni-base';
 import type { RigaAllenamento } from './allenamento';
+import type { StatoPercorso } from './percorso';
 
 // Palestra per chi comincia: esercizi a livelli, sfida del giorno, punti, gradi, serie e medaglie.
 // Tutto si ricava dal registro degli allenamenti (nessuna tabella in più): niente doppi conteggi
@@ -34,7 +35,7 @@ export function trovaPuzzle(livello: string, id: string) {
 /** Per sbloccare il livello dopo: 8 giuste sulle ultime 10. */
 export const SOGLIA = { finestra: 10, giuste: 8 };
 
-export const PUNTI = { esercizio: 10, esercizioSbagliato: 2, puzzle: 10, finale: 30, drill: 15, partita: 20, vittoria: 30, lezione: 50, sfida: 100 };
+export const PUNTI = { esercizio: 10, esercizioSbagliato: 2, puzzle: 10, finale: 30, drill: 15, partita: 20, vittoria: 30, lezione: 50, sfida: 100, tappa: 150 };
 
 export const GRADI = [
   { nome: 'Pedone', da: 0 },
@@ -48,6 +49,29 @@ export const GRADI = [
 export const SFIDA = { esercizi: 5, allenamento: 1, partita: 1 };
 
 export type Medaglia = { id: string; nome: string; spiega: string; presa: boolean };
+
+export function gradoDi(punti: number) {
+  const i = GRADI.findLastIndex((x) => punti >= x.da);
+  return { ...GRADI[i], prossimo: GRADI[i + 1] ?? null };
+}
+
+/** Aggiunge al conteggio della Palestra i punti e le medaglie delle tappe del percorso (pura). */
+export function conPercorso(s: StatoPalestra, percorso: StatoPercorso): StatoPalestra & { percorso: StatoPercorso } {
+  const punti = s.punti + percorso.fatte * PUNTI.tappa;
+  const n = percorso.tappe.length;
+  return {
+    ...s,
+    punti,
+    grado: gradoDi(punti),
+    medaglie: [
+      ...s.medaglie,
+      { id: 'prima-tappa', nome: 'In cammino', spiega: 'La prima tappa del percorso completata.', presa: percorso.fatte >= 1 },
+      { id: 'meta-percorso', nome: 'Metà strada', spiega: `${Math.ceil(n / 2)} tappe del percorso completate.`, presa: percorso.fatte >= Math.ceil(n / 2) },
+      { id: 'percorso', nome: 'Percorso completo', spiega: `Tutte le ${n} tappe completate.`, presa: percorso.fatte === n },
+    ],
+    percorso,
+  };
+}
 
 /** Giorno di calendario a Roma (YYYY-MM-DD): la sfida cambia a mezzanotte italiana. */
 export function giornoRoma(d: Date) {
@@ -148,8 +172,7 @@ export function statoPalestra(righe: RigaAllenamento[], adesso = new Date()): St
     else if (r.tipo === 'drill') punti += PUNTI.drill;
     else if (r.tipo === 'bot') punti += PUNTI.partita + (r.esito ? PUNTI.vittoria : 0);
   }
-  const iGrado = GRADI.findLastIndex((x) => punti >= x.da);
-  const grado = { ...GRADI[iGrado], prossimo: GRADI[iGrado + 1] ?? null };
+  const grado = gradoDi(punti);
 
   // Livelli: risposte in ordine per livello.
   const palestra = righe.filter((r) => r.tipo === 'palestra');

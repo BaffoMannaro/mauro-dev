@@ -89,3 +89,20 @@ describe('Palestra sul DB', () => {
     expect((await GET(req(URL))).status).toBe(401);
   });
 });
+
+describe('percorso sul DB', () => {
+  it('vittorie col bot per Elo, separate per profilo; tappa e punti nella Palestra', async () => {
+    const { salvaPartita } = await import('./db');
+    const { vittorieBot } = await import('./palestra-db');
+    const pgn = (n: number, ris: string) => `[White "Mina"]\n[Black "Bot 200"]\n[BlackElo "200"]\n[Result "${ris}"]\n[Event "p${n}"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# ${ris}`;
+    const prima = await vittorieBot(moglie);
+    for (let i = 0; i < 3; i++) await salvaPartita(moglie, { fonte: 'bot', pgn: pgn(i, '1-0'), coloreMio: 'w', cadenza: 'bot' });
+    await salvaPartita(moglie, { fonte: 'bot', pgn: pgn(9, '0-1'), coloreMio: 'w', cadenza: 'bot' });
+    const v = await vittorieBot(moglie);
+    expect(v[200]).toBe((prima[200] ?? 0) + 3);
+    expect((await vittorieBot(1))[200]).toBeUndefined();
+    const { stato } = await leggiPalestra(moglie);
+    expect(stato.percorso.tappe.find((t) => t.id === 'bot200')?.fatta).toBe(true);
+    expect(stato.medaglie.find((m) => m.id === 'prima-tappa')?.presa).toBe(true);
+  });
+});

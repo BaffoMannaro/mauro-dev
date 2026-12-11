@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import Medaglia from './Medaglia';
+import Percorso from './Percorso';
+import type { StatoPercorso } from '@/lib/scacchi/percorso';
 import type { StatoPalestra } from '@/lib/scacchi/palestra';
 import { SFIDA } from '@/lib/scacchi/palestra';
 
@@ -16,7 +18,7 @@ function Compito({ titolo, fatto, su, href, azione }: { titolo: string; fatto: n
   );
 }
 
-export default function Palestra({ s, nome }: { s: StatoPalestra; nome: string }) {
+export default function Palestra({ s, nome }: { s: StatoPalestra & { percorso: StatoPercorso }; nome: string }) {
   const { grado } = s;
   const perc = grado.prossimo ? Math.round(((s.punti - grado.da) / (grado.prossimo.da - grado.da)) * 100) : 100;
   const primoAperto = s.livelli.findLast((l) => l.sbloccato) ?? s.livelli[0];
@@ -39,6 +41,8 @@ export default function Palestra({ s, nome }: { s: StatoPalestra; nome: string }
             <div className="h-full bg-[#81b64c]" style={{ width: `${perc}%` }} />
           </div>
         </section>
+
+        <Percorso p={s.percorso} />
 
         <section className="rounded-lg bg-[#262421] p-4">
           <div className="mb-3 flex items-center justify-between">

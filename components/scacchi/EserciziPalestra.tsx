@@ -7,7 +7,7 @@ import Scacchiera, { COLONNA_SCACCHIERA, type Freccia } from './Scacchiera';
 import { suonoMossa } from './suoni';
 import { mossaGiusta, type PuzzlePalestra } from '@/lib/scacchi/palestra';
 
-type Premio = { guadagnati: number; medaglie: string[]; sbloccato: string | null; grado: string | null; sfida: boolean };
+type Premio = { guadagnati: number; medaglie: string[]; sbloccato: string | null; grado: string | null; sfida: boolean; tappa?: string | null };
 
 function gioca(fen: string, uci: string) {
   const c = new Chess(fen);
@@ -150,6 +150,7 @@ export default function EserciziPalestra({ livello, nome, spiega, esercizi }: { 
           <div className="rounded border border-[#81b64c] bg-[#2f3a2a] p-3">
             <p className="font-bold text-[#a3d160]">+{premio.guadagnati} punti</p>
             {premio.sfida && <p className="text-white">Sfida di oggi completata!</p>}
+            {premio.tappa && <p className="text-white">Tappa completata: {premio.tappa}</p>}
             {premio.sbloccato && <p className="text-white">Nuovo livello aperto: {premio.sbloccato}</p>}
             {premio.grado && <p className="text-white">Nuovo grado: {premio.grado}</p>}
             {premio.medaglie.map((m) => (

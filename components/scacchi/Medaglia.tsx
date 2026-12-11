@@ -1,7 +1,7 @@
 // Medaglia disegnata in SVG: oro se presa, grigia se ancora da prendere. Simbolo: un pezzo degli scacchi.
 const SIMBOLO: Record<string, string> = {
   'primo-passo': '♙', 'primo-matto': '♚', 'prima-lezione': '♗', 'tutte-lezioni': '♗', 'prima-sfida': '♘', settimana: '♖',
-  cinquanta: '♕', livello: '♖', finale: '♔', vittoria: '♛', 'tutti-livelli': '♔',
+  cinquanta: '♕', livello: '♖', finale: '♔', vittoria: '♛', 'tutti-livelli': '♔', 'prima-tappa': '♙', 'meta-percorso': '♗', percorso: '♔',
 };
 
 export default function Medaglia({ id, presa, size = 56 }: { id: string; presa: boolean; size?: number }) {

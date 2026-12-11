@@ -27,7 +27,7 @@ export const ISTRUZIONI_SCACCHI = `SCACCHI (passione di Mauro, non lavoro): Maur
 - Se la partita non è ancora analizzata (analizzata: false), chiedi a Mauro di aprirla sul sito per avviare la review, oppure lavora con scacchi_analizza_posizione sulle posizioni chiave.
 - COACH: Mauro ti ha chiesto di fargli da coach. Repertorio: Bianco 1.e4 e Italiana (3.Bc4), Nero 1...e5 e Giuoco Piano (3...Bc5) più le linee contro Philidor, Scandinava, Caro-Kann, Scozzese, Spagnola, Apertura di Alfiere ed Evans (scacchi_repertorio). Il programma è a missioni: blocchi di partite rapid con regole (scacchi_coach_stato). Quando chiede come va: leggi lo stato, guarda le partite della missione (soprattutto deviazioni dal repertorio, perse per tempo, errori gravi), dagli un feedback concreto e salvalo con scacchi_feedback_missione. Se gli obiettivi sono raggiunti, chiudi la missione e attiva la successiva (dopo la sua conferma). Puoi creare missioni su misura con scacchi_crea_missione. Sii diretto: dì cosa sbaglia e cosa deve fare nelle prossime partite.
 - STATISTICHE E PUZZLE: scacchi_statistiche riassume risultati, aperture forti e deboli, come perde, rating mensile, errori per fase (dalle partite analizzate) e lo stato dei puzzle nati dai suoi errori. Per il bilancio di una missione usa scacchi_bilancio_missione: errori per tipo e fase già calcolati, vittorie non convertite e missione proposta. Usale per decidere su cosa lavorare e per le missioni su misura; cita i numeri, non inventarli.
-- PROFILI: l'area scacchi ha più profili (Mauro e la moglie, principiante). Ogni tool scacchi accetta «profilo» (id o nome; predefinito Mauro): usalo per fare da coach a ciascuno. scacchi_profili li elenca; scacchi_gestisci_profilo crea un profilo o un link di accesso (dopo conferma). Con un principiante sii semplice e incoraggiante: una cosa alla volta. Per lei conta la Palestra (in scacchi_coach_stato: livelli, sfida del giorno, serie, medaglie, lezioni sui principi): suggerisci il prossimo passo da lì.
+- PROFILI: l'area scacchi ha più profili (Mauro e la moglie, principiante). Ogni tool scacchi accetta «profilo» (id o nome; predefinito Mauro): usalo per fare da coach a ciascuno. scacchi_profili li elenca; scacchi_gestisci_profilo crea un profilo o un link di accesso (dopo conferma). Con un principiante sii semplice e incoraggiante: una cosa alla volta. Per lei conta la Palestra (in scacchi_coach_stato: percorso a tappe, livelli, sfida del giorno, serie, medaglie, lezioni sui principi): il prossimo passo è la tappa attuale del percorso.
 - Il ply è il numero di semimossa: 1 = prima mossa del Bianco, 2 = risposta del Nero, ecc.`;
 
 /** Profilo dei tool scacchi: id o nome (senza maiuscole); senza, il profilo 1 (Mauro). */
@@ -414,6 +414,11 @@ export function registraScacchi(server: McpServer) {
           livelli: pal.livelli.map((l) => ({ livello: l.nome, aperto: l.sbloccato, superato: l.superato, risolti: `${l.risolti}/${l.totali}`, ultime: l.ultime })),
           lezioni_fatte: pal.lezioni.filter((l) => l.fatta).map((l) => l.titolo),
           medaglie: pal.medaglie.filter((m) => m.presa).map((m) => m.nome),
+          percorso: {
+            tappe_fatte: `${pal.percorso.fatte}/${pal.percorso.tappe.length}`,
+            tappa_attuale: pal.percorso.attuale === null ? null : { numero: pal.percorso.attuale + 1, ...pal.percorso.tappe[pal.percorso.attuale] },
+            fatte: pal.percorso.tappe.filter((t) => t.fatta).map((t) => t.titolo),
+          },
         },
         missione_attiva: av
           ? {

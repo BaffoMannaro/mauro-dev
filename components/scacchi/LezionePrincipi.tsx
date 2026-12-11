@@ -24,7 +24,7 @@ export default function LezionePrincipi({ lezione, prossima }: { lezione: Lezion
   const [fase, setFase] = useState(-1); // -1: spiegazione, poi indice della domanda, poi fine
   const [esito, setEsito] = useState<'gioca' | 'sbagliato' | 'giusto'>('gioca');
   const [dopo, setDopo] = useState<{ fen: string; ultima: string } | null>(null);
-  const [premio, setPremio] = useState<{ guadagnati: number; medaglie: string[]; sfida: boolean } | null>(null);
+  const [premio, setPremio] = useState<{ guadagnati: number; medaglie: string[]; sfida: boolean; tappa?: string | null } | null>(null);
   const finita = fase >= lezione.domande.length;
   const d = fase >= 0 && !finita ? lezione.domande[fase] : null;
 
@@ -117,6 +117,7 @@ export default function LezionePrincipi({ lezione, prossima }: { lezione: Lezion
           <div className="rounded border border-[#81b64c] bg-[#2f3a2a] p-3">
             <p className="font-bold text-[#a3d160]">Lezione completata{premio && premio.guadagnati > 0 ? `: +${premio.guadagnati} punti` : ''}</p>
             {premio?.sfida && <p className="text-white">Sfida di oggi completata!</p>}
+            {premio?.tappa && <p className="text-white">Tappa completata: {premio.tappa}</p>}
             {premio?.medaglie.map((m) => (
               <p key={m} className="text-white">Medaglia: {m}</p>
             ))}

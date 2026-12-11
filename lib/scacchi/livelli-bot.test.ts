@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOT, MULTIPV_UMANO, NODI_BOT, PROFONDITA_UMANO, TABELLA, fasciaErrore, livelloBot, sceltaBot, sceltaUmana, type Candidata, type LivelloBot } from './livelli-bot';
+import { BOT, MULTIPV_UMANO, NODI_BOT, PROFONDITA_UMANO, TABELLA, fasciaErrore, livelloBot, sceltaUmana, type Candidata } from './livelli-bot';
 
 describe('livelli dei bot', () => {
   it('ogni bot in elenco ha le sue impostazioni', () => {
@@ -23,13 +23,13 @@ describe('livelli dei bot', () => {
     expect(livelloBot(5000)).toBe(TABELLA[3000]);
   });
 
-  it('in fondo i livelli umani, poi quelli manuali, poi il limite di Stockfish', () => {
-    const tipo = (l: LivelloBot) => (l.profilo ? 0 : l.elo === undefined ? 1 : 2);
-    const tipi = BOT.map((b) => tipo(TABELLA[b.elo]));
-    expect(tipi[0]).toBe(0);
-    expect(tipi.at(-1)).toBe(2);
-    for (let i = 1; i < tipi.length; i++) expect(tipi[i]).toBeGreaterThanOrEqual(tipi[i - 1]);
-    expect(tipi.filter((t) => t === 1).length).toBeGreaterThan(0);
+  it('in fondo i livelli umani, sopra il limite di Stockfish', () => {
+    const umano = BOT.map((b) => !!TABELLA[b.elo].profilo);
+    expect(umano[0]).toBe(true);
+    expect(umano.at(-1)).toBe(false);
+    const primoStockfish = umano.indexOf(false);
+    expect(umano.slice(primoStockfish).every((x) => !x)).toBe(true);
+    for (const b of BOT) expect(!!TABELLA[b.elo].profilo, `bot ${b.elo}`).toBe(TABELLA[b.elo].elo === undefined);
   });
 
   it('i livelli umani sbagliano sempre meno salendo e valutano tutte le mosse', () => {
@@ -39,7 +39,6 @@ describe('livelli dei bot', () => {
       expect(l.depth).toBe(PROFONDITA_UMANO);
       expect(l.multipv).toBe(MULTIPV_UMANO);
       expect(l.skill).toBe(20);
-      expect(l.casuale).toBe(0);
       expect(l.nodi).toBe(0);
       expect(l.elo).toBeUndefined();
       const p = l.profilo!;
@@ -55,27 +54,13 @@ describe('livelli dei bot', () => {
     }
   });
 
-  it('i livelli manuali crescono senza salti indietro', () => {
-    // Sotto il limite di Stockfish la forza cresce con profondità e skill e cala con la casualità.
-    const manuali = BOT.map((b) => TABELLA[b.elo]).filter((l) => l.elo === undefined && !l.profilo);
-    for (let i = 1; i < manuali.length; i++) {
-      const a = manuali[i - 1];
-      const b = manuali[i];
-      expect(b.depth).toBeGreaterThanOrEqual(a.depth);
-      expect(b.skill).toBeGreaterThanOrEqual(a.skill);
-      expect(b.casuale).toBeLessThanOrEqual(a.casuale);
-      expect(b.depth > a.depth || b.skill > a.skill || b.casuale < a.casuale || b.multipv < a.multipv).toBe(true);
-    }
-  });
-
-  it('i livelli col limite di Stockfish stanno sopra quelli manuali e salgono', () => {
+  it('i livelli col limite di Stockfish salgono', () => {
     const lim = BOT.map((b) => TABELLA[b.elo]);
     const primo = lim.findIndex((l) => l.elo !== undefined);
     expect(primo).toBeGreaterThan(0);
     for (let i = primo; i < lim.length; i++) {
       expect(lim[i].elo, `livello ${BOT[i].elo}`).toBeDefined();
       expect(lim[i].nodi).toBe(NODI_BOT);
-      expect(lim[i].casuale).toBe(0);
       if (i > primo) expect(lim[i].elo!).toBeGreaterThan(lim[i - 1].elo!);
     }
     // Il limite di Stockfish va da 1320 a 3190.
@@ -85,62 +70,6 @@ describe('livelli dei bot', () => {
     }
   });
 
-  it('i livelli manuali hanno profondità e candidate validi', () => {
-    for (const b of BOT) {
-      const l = TABELLA[b.elo];
-      if (l.elo !== undefined || l.profilo) continue;
-      expect(l.depth).toBeGreaterThanOrEqual(1);
-      expect(l.multipv).toBeGreaterThanOrEqual(2);
-      expect(l.skill).toBeGreaterThanOrEqual(0);
-      expect(l.skill).toBeLessThanOrEqual(20);
-      expect(l.casuale).toBeGreaterThan(0);
-      expect(l.casuale).toBeLessThan(1);
-      expect(l.nodi).toBe(0);
-    }
-  });
-});
-
-describe('sceltaBot', () => {
-  const manuale: LivelloBot = { skill: 0, depth: 1, multipv: 4, casuale: 0.5, nodi: 0 };
-  const candidati = ['e2e4', 'd2d4', 'g1f3', 'c2c4'];
-
-  it('sopra la soglia di casualità gioca la migliore', () => {
-    expect(sceltaBot(manuale, 'e2e4', candidati, () => 0.5)).toBe('e2e4');
-    expect(sceltaBot(manuale, 'e2e4', candidati, () => 0.9)).toBe('e2e4');
-  });
-
-  it('sotto la soglia sceglie tra le candidate con il secondo numero casuale', () => {
-    const numeri = [0.1, 0.6];
-    expect(sceltaBot(manuale, 'e2e4', candidati, () => numeri.shift()!)).toBe('g1f3');
-    const altri = [0.49, 0.99];
-    expect(sceltaBot(manuale, 'e2e4', candidati, () => altri.shift()!)).toBe('c2c4');
-    const primi = [0, 0];
-    expect(sceltaBot(manuale, 'e2e4', candidati, () => primi.shift()!)).toBe('e2e4');
-  });
-
-  it('salta i buchi tra le candidate', () => {
-    const buchi = ['e2e4', '', 'g1f3'];
-    const numeri = [0, 0.75];
-    expect(sceltaBot(manuale, 'e2e4', buchi, () => numeri.shift()!)).toBe('g1f3');
-  });
-
-  it('con una sola candidata gioca la migliore', () => {
-    expect(sceltaBot(manuale, 'e2e4', ['e2e4'], () => 0)).toBe('e2e4');
-    expect(sceltaBot(manuale, 'e2e4', ['e2e4', ''], () => 0)).toBe('e2e4');
-    expect(sceltaBot(manuale, 'e2e4', [], () => 0)).toBe('e2e4');
-  });
-
-  it('col limite di Stockfish o senza casualità non sceglie mai a caso', () => {
-    const limite: LivelloBot = { elo: 2000, skill: 20, depth: 0, multipv: 1, casuale: 0.9, nodi: 250000 };
-    expect(sceltaBot(limite, 'e2e4', candidati, () => 0)).toBe('e2e4');
-    const senza: LivelloBot = { ...manuale, casuale: 0 };
-    expect(sceltaBot(senza, 'e2e4', candidati, () => 0)).toBe('e2e4');
-  });
-
-  it('senza generatore usa Math.random e restituisce sempre una delle candidate', () => {
-    const tutto: LivelloBot = { ...manuale, casuale: 0.99 };
-    for (let i = 0; i < 50; i++) expect(candidati).toContain(sceltaBot(tutto, 'e2e4', candidati));
-  });
 });
 
 describe('fasciaErrore', () => {
@@ -185,6 +114,17 @@ describe('sceltaUmana', () => {
     expect(sceltaUmana(mosse, profilo, seq(0.1, 0))).toBe('errore');
     expect(sceltaUmana(mosse, profilo, seq(0.2, 0))).toBe('impre');
     expect(sceltaUmana(mosse, profilo, seq(0.3, 0))).toBe('buona1');
+  });
+
+  it('tra le mosse buone preferisce le migliori e non va oltre la terza', () => {
+    const buone = [cp('b4', 70), cp('b1', 100), cp('b3', 80), cp('b2', 90)];
+    expect(sceltaUmana(buone, profilo, seq(0.5, 0.5))).toBe('b1');
+    expect(sceltaUmana(buone, profilo, seq(0.5, 0.7))).toBe('b2');
+    expect(sceltaUmana(buone, profilo, seq(0.5, 0.99))).toBe('b3');
+    for (let i = 0; i < 30; i++) expect(sceltaUmana(buone, profilo, seq(0.5, i / 30))).not.toBe('b4');
+    // Con il matto disponibile la prima scelta è il matto, anche se le altre restano "buone".
+    const vincente = [cp('quasi', 900), { uci: 'matto', eval: { cp: null, mate: 1 } }, cp('anche', 950)];
+    expect(sceltaUmana(vincente, profilo, seq(0.5, 0))).toBe('matto');
   });
 
   it('tra gli errori gravi sceglie uno dei tre meno pesanti', () => {

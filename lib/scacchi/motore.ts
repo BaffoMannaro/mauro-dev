@@ -4,7 +4,7 @@
 import { Chess } from 'chess.js';
 import type { Valutazione } from './classifica';
 import type { AnalisiPosizione } from './partita';
-import { livelloBot, sceltaBot, sceltaUmana, type Candidata } from './livelli-bot';
+import { livelloBot, sceltaUmana, type Candidata } from './livelli-bot';
 
 const PERCORSO = '/scacchi/engine/stockfish-19-lite-single.js';
 
@@ -131,7 +131,6 @@ export class Motore {
         await this.opzioni({ MultiPV: liv.multipv, UCI_LimitStrength: false, 'Skill Level': liv.skill });
       }
       this.invia(`position fen ${fen}`);
-      const candidati: string[] = [];
       const valutate: Candidata[] = [];
       const best = await this.attendi(
         liv.elo ? `go nodes ${liv.nodi}` : `go depth ${liv.depth}`,
@@ -139,16 +138,13 @@ export class Motore {
         (r) => {
           const l = leggiInfo(r);
           if (!l || !l.pv[0]) return;
-          candidati[l.multipv - 1] = l.pv[0];
           valutate[l.multipv - 1] = { uci: l.pv[0], eval: l.eval };
         }
       );
       const m = best.split(' ')[1];
       if (!m || m === '(none)') return null;
       // Livelli umani: sbaglia con la frequenza di un giocatore vero di quel livello.
-      if (liv.profilo) return sceltaUmana(valutate, liv.profilo) ?? m;
-      // Ai livelli bassi a volte sceglie una delle alternative: errori "umani".
-      return sceltaBot(liv, m, candidati);
+      return liv.profilo ? sceltaUmana(valutate, liv.profilo) ?? m : m;
     });
   }
 

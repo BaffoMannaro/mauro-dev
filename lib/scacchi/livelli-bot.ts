@@ -1,5 +1,5 @@
 // Livelli dei bot di "Gioca contro il computer".
-import { probVittoria, type Valutazione } from './classifica';
+import { cpEquivalente, probVittoria, type Valutazione } from './classifica';
 //
 // Taratura del 10/12/2026: ogni livello è stato fatto giocare contro quello sotto con le stesse
 // impostazioni della pagina (Stockfish 19 lite single-thread). Tra due livelli vicini il più forte fa
@@ -18,8 +18,6 @@ export type LivelloBot = {
   depth: number;
   /** Quante mosse candidate chiedere al motore. */
   multipv: number;
-  /** Probabilità di scegliere a caso tra le candidate invece della migliore: errori "umani". */
-  casuale: number;
   /** Posizioni da esplorare per mossa (solo col limite di Stockfish; 0 altrimenti). */
   nodi: number;
   /**
@@ -59,27 +57,25 @@ export const BOT = [
 /** Circa 0,6 secondi a mossa su un computer, un po' di più su un telefono. */
 export const NODI_BOT = 250_000;
 
-const p = (skill: number, depth: number, multipv: number, casuale: number): LivelloBot => ({ skill, depth, multipv, casuale, nodi: 0 });
-const s = (elo: number): LivelloBot => ({ elo, skill: 20, depth: 0, multipv: 1, casuale: 0, nodi: NODI_BOT });
+const s = (elo: number): LivelloBot => ({ elo, skill: 20, depth: 0, multipv: 1, nodi: NODI_BOT });
 const u = (imprecisioni: number, errori: number, gravi: number): LivelloBot => ({
   skill: 20,
   depth: PROFONDITA_UMANO,
   multipv: MULTIPV_UMANO,
-  casuale: 0,
   nodi: 0,
   profilo: { imprecisioni, errori, gravi },
 });
 
 /** Impostazioni per ogni livello, in ordine crescente di forza. */
 export const TABELLA: Record<number, LivelloBot> = {
-  200: u(14, 15, 18),
-  400: u(12, 11, 13.5),
-  600: u(11, 8, 10),
-  800: u(10, 5.5, 7.5),
-  1000: u(8, 5, 5),
-  1200: p(3, 3, 3, 0.15),
-  1400: p(5, 4, 3, 0.08),
-  1600: p(6, 5, 2, 0.06),
+  200: u(20, 20, 32),
+  400: u(18, 17, 25),
+  600: u(16, 13, 19),
+  800: u(14, 5, 14),
+  1000: u(12, 5, 10),
+  1200: u(10, 4.5, 6.5),
+  1400: u(8, 3.5, 4),
+  1600: u(6, 2.5, 2.5),
   1800: s(1900),
   2000: s(2200),
   2200: s(2500),
@@ -92,17 +88,6 @@ export function livelloBot(elo: number): LivelloBot {
   let scelto = BOT[0].elo;
   for (const b of BOT) if (b.elo <= elo) scelto = b.elo;
   return TABELLA[scelto];
-}
-
-/**
- * Mossa finale del bot: la migliore del motore oppure, con probabilità `casuale`, una delle candidate.
- * `caso` restituisce un numero in [0, 1) (Math.random nella pagina, fisso nei test).
- */
-export function sceltaBot(liv: LivelloBot, migliore: string, candidati: string[], caso: () => number = Math.random): string {
-  if (liv.elo !== undefined || liv.casuale <= 0) return migliore;
-  const alt = candidati.filter(Boolean);
-  if (alt.length < 2 || caso() >= liv.casuale) return migliore;
-  return alt[Math.floor(caso() * alt.length)];
 }
 
 type Fascia = 'buona' | 'imprecisione' | 'errore' | 'grave';
@@ -120,7 +105,7 @@ export function fasciaErrore(perdita: number): Fascia {
  * Mossa di un livello umano. Si estrae il tipo di mossa con le frequenze del profilo (errori ogni 100
  * mosse) e si sceglie una mossa di quel tipo; se nella posizione non ce n'è, si scende al tipo più lieve.
  * Tra gli errori gravi si sceglie uno dei tre meno pesanti: un pezzo lasciato in presa, non la donna
- * regalata senza motivo. `caso` restituisce un numero in [0, 1).
+ * regalata senza motivo; tra le mosse buone si preferiscono le migliori. `caso` restituisce un numero in [0, 1).
  */
 export function sceltaUmana(candidate: Candidata[], profilo: ProfiloErrori, caso: () => number = Math.random): string | null {
   const valide = candidate.filter((c) => c?.uci);
@@ -140,7 +125,13 @@ export function sceltaUmana(candidate: Candidata[], profilo: ProfiloErrori, caso
           : 'buona';
   for (const f of DAL_PEGGIORE.slice(DAL_PEGGIORE.indexOf(voluta))) {
     if (gruppi[f].length === 0) continue;
-    const ordinate = [...gruppi[f]].sort((a, b) => prob(b) - prob(a));
+    const ordinate = [...gruppi[f]].sort((a, b) => cpEquivalente(b.eval) - cpEquivalente(a.eval));
+    if (f === 'buona') {
+      // Tra le buone preferisce le migliori (la prima circa 6 volte su 10, poi la seconda e la terza):
+      // in vantaggio netto quasi tutte le mosse restano "buone" e, scegliendo a caso, il bot non darebbe mai matto.
+      const prime = ordinate.slice(0, 3);
+      return prime[Math.floor(caso() ** 2 * prime.length)].uci;
+    }
     const scelta = f === 'grave' ? ordinate.slice(0, 3) : ordinate;
     return scelta[Math.floor(caso() * scelta.length)].uci;
   }

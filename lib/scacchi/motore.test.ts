@@ -121,28 +121,6 @@ describe('Motore.analizza', () => {
 });
 
 describe('Motore.mossaBot', () => {
-  it('livelli manuali: skill, MultiPV e profondità della tabella, poi la migliore', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    const m = new Motore();
-    const w = FintoWorker.ultimo;
-    const l = TABELLA[1200];
-    w.risposte.push(['info depth 1 multipv 1 score cp 30 pv e2e4', 'info depth 1 multipv 2 score cp 10 pv a2a3', 'bestmove e2e4']);
-    expect(await m.mossaBot(INIZIO, 1200)).toBe('e2e4');
-    expect(w.comandi).toContain(`setoption name MultiPV value ${l.multipv}`);
-    expect(w.comandi).toContain('setoption name UCI_LimitStrength value false');
-    expect(w.comandi).toContain(`setoption name Skill Level value ${l.skill}`);
-    expect(w.comandi).toContain(`go depth ${l.depth}`);
-  });
-
-  it('livelli manuali: a volte gioca una delle candidate', async () => {
-    const numeri = [0, 0.6];
-    vi.spyOn(Math, 'random').mockImplementation(() => numeri.shift() ?? 0);
-    const m = new Motore();
-    FintoWorker.ultimo.risposte.push(['info depth 1 multipv 1 score cp 30 pv e2e4', 'info depth 1 multipv 2 score cp 10 pv a2a3', 'info depth 1 score cp 5 pv h2h3', 'bestmove e2e4']);
-    // candidate: [h2h3 (riga senza multipv = 1), a2a3] -> 0.6 * 2 = 1 -> a2a3
-    expect(await m.mossaBot(INIZIO, 1200)).toBe('a2a3');
-  });
-
   it('livelli umani: valuta tutte le mosse e sceglie con il profilo di errori', async () => {
     const m = new Motore();
     const w = FintoWorker.ultimo;

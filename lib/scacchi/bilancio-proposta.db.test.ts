@@ -160,7 +160,7 @@ describe('bilancioMissione', () => {
 
   it('conta errori per fase e tipo, zeitnot dai tempi del PGN, non convertite e stalli', async () => {
     const pid = await creaProfilo({ nome: 'B1' });
-    const m = await missione(pid);
+    await missione(pid);
     // Mauro: ply 1 errore in zeitnot; ply 3 grave e ply 5 errore e ply 7 mancata (posizionali);
     // il Nero sbaglia al ply 2 ma non conta. Arriva a +9 e perde.
     const persa = await partita(pid, PERSA, review(PERSA, { 1: { cls: 'errore' }, 2: { cls: 'grave' }, 3: { cls: 'grave', cp: 900 }, 5: { cls: 'errore' }, 7: { cls: 'mancata' } }));

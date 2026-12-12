@@ -31,11 +31,11 @@ interface Preventivo {
   accettato_nome: string | null;
   accettato_cognome: string | null;
   accettato_email: string | null;
-  tranches_stato: any;
+  tranches_stato: { descrizione: string; percentuale: number; pagato: boolean }[] | null;
   lavoro_inizio: string | null;
   lavoro_fine: string | null;
   created_at: string;
-  meta?: any;
+  meta?: { sezioni?: { tranches?: { descrizione: string; percentuale: number }[] } } | null;
 }
 
 const STATI = {
@@ -66,11 +66,11 @@ function tempoFa(iso: string) {
 
 export default function AdminDashboard({
   preventivi: initialPreventivi,
-  session,
   aperture = {},
 }: {
   preventivi: Preventivo[];
-  session: any;
+  /** Passata dalla pagina, qui non serve. */
+  session?: unknown;
   aperture?: Record<number, { aperture: number; ultima: string }>;
 }) {
   const [preventivi, setPreventivi] = useState(initialPreventivi);
@@ -260,11 +260,11 @@ export default function AdminDashboard({
 
                 {/* Tranches */}
                 {(() => {
-                  const tranches: { descrizione: string; percentuale: number; pagato: boolean }[] =
+                  const tranches: { descrizione: string; percentuale: number; pagato: boolean }[] | null =
                     p.tranches_stato && p.tranches_stato.length > 0
                       ? p.tranches_stato
-                      : p.meta?.sezioni?.tranches?.length > 0
-                        ? p.meta.sezioni.tranches.map((t: any) => ({ ...t, pagato: false }))
+                      : (p.meta?.sezioni?.tranches?.length ?? 0) > 0
+                        ? p.meta!.sezioni!.tranches!.map((t) => ({ ...t, pagato: false }))
                         : null;
                   if (!tranches) return null;
                   const percPagata = tranches.filter((t) => t.pagato).reduce((s, t) => s + t.percentuale, 0);

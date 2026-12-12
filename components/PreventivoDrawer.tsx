@@ -11,7 +11,7 @@ interface Preventivo {
   cliente_azienda: string | null;
   cliente_email: string;
   oggetto: string;
-  voci: any[];
+  voci: { descrizione: string; quantita: number; prezzo: number }[];
   note: string | null;
   scadenza: string | null;
   totale: number;
@@ -29,7 +29,7 @@ interface Preventivo {
   created_at: string;
   conferma_email_at?: string | null;
   conferma_email_errore?: string | null;
-  meta?: any;
+  meta?: { sezioni?: { tranches?: { descrizione: string; percentuale: number }[] } } | null;
 }
 
 interface FattureCollegate {
@@ -66,7 +66,7 @@ export default function PreventivoDrawer({
     preventivo.tranches_stato && preventivo.tranches_stato.length > 0
       ? preventivo.tranches_stato
       : metaTranches.length > 0
-        ? metaTranches.map((t: any) => ({ ...t, pagato: false }))
+        ? metaTranches.map((t) => ({ ...t, pagato: false }))
         : [{ descrizione: 'Pagamento unico', percentuale: 100, pagato: false }];
 
   useEffect(() => {

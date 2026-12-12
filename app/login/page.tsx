@@ -9,6 +9,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <div className="min-h-screen bg-bg flex items-center justify-center">
       <div className="bg-surface border border-edge rounded-2xl p-10 flex flex-col items-center gap-6 w-full max-w-sm">
         <div className="text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element -- logo SVG: next/image non serve */}
           <img src="/Logo.svg" alt="MAURO DEV" className="h-10 w-auto logo-adaptive mx-auto mb-6" />
           <h1 className="text-text text-2xl font-semibold">Accedi</h1>
           <p className="text-muted text-sm mt-2">Area riservata gestione preventivi</p>

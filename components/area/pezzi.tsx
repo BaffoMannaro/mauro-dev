@@ -4,8 +4,8 @@
 
 import { useMemo, useState } from 'react';
 import { euroCent } from '@/lib/formato';
-import { fmtMinuti, meseDi, meseSuccessivo, nomeMese, type MeseCanone } from '@/lib/canone-calcolo';
-import type { Canone, Intervento, Lavoro, Richiesta, Scadenza } from '@/lib/canone';
+import { fmtMinuti, meseDi, nomeMese, type MeseCanone } from '@/lib/canone-calcolo';
+import type { Intervento, Lavoro, Richiesta, Scadenza } from '@/lib/canone';
 import { Icona, Omino, type NomeIcona } from '@/components/pixel/Sprite';
 import { AREA, Etichetta, Titolo, type Area } from '@/components/pixel/Bento';
 

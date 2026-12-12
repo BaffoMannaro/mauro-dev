@@ -102,6 +102,16 @@ const STATO: Record<string, { label: string; cls: string }> = {
 const inputCls =
   'w-full bg-bg border border-edge rounded-lg px-3 py-2 text-sm text-text placeholder-dim focus:outline-none focus:border-slate';
 
+/** Una voce dell'anagrafica; niente se il dato manca. */
+function Anagrafica({ label, value }: { label: string; value: string | null }) {
+  return value ? (
+    <div>
+      <p className="text-dim text-xs">{label}</p>
+      <p className="text-text text-sm">{value}</p>
+    </div>
+  ) : null;
+}
+
 export default function ClienteDettaglio({
   cliente,
   preventivi,
@@ -138,7 +148,7 @@ export default function ClienteDettaglio({
     numero: '', importo: '', data: '', stato: 'da_pagare', pagata_il: '', pdf_url: '', note: '',
   });
   const [fattLoading, setFattLoading] = useState(false);
-  const setFatt = (k: string, v: any) => setFattForm((f) => ({ ...f, [k]: v }));
+  const setFatt = <K extends keyof typeof fattForm>(k: K, v: (typeof fattForm)[K]) => setFattForm((f) => ({ ...f, [k]: v }));
 
   const invita = async () => {
     setInvLoading(true);
@@ -203,7 +213,7 @@ export default function ClienteDettaglio({
     note: cliente.note ?? '',
     data_inizio: cliente.data_inizio ? new Date(cliente.data_inizio).toISOString().slice(0, 10) : '',
   });
-  const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const finanza = calcFinanza(preventivi);
   const accettati = preventivi.filter((p) => p.stato === 'accettato' || p.stato === 'archiviato');
@@ -277,20 +287,12 @@ export default function ClienteDettaglio({
       }
       setShowMerge(false);
       router.refresh();
-    } catch (e: any) {
-      setMergeErr(e.message || 'Errore durante l\'unione');
+    } catch (e) {
+      setMergeErr((e as Error).message || 'Errore durante l\'unione');
     } finally {
       setBusyId(null);
     }
   };
-
-  const Anagrafica = ({ label, value }: { label: string; value: string | null }) =>
-    value ? (
-      <div>
-        <p className="text-dim text-xs">{label}</p>
-        <p className="text-text text-sm">{value}</p>
-      </div>
-    ) : null;
 
   return (
     <div className="min-h-screen text-text">
@@ -352,7 +354,7 @@ export default function ClienteDettaglio({
             <Anagrafica label="Note" value={cliente.note} />
           </div>
           {!cliente.email && !cliente.piva && !cliente.telefono && !cliente.indirizzo && (
-            <p className="text-dim text-sm">Nessun dato anagrafico. Clicca "Modifica" per aggiungerne.</p>
+            <p className="text-dim text-sm">Nessun dato anagrafico. Clicca &quot;Modifica&quot; per aggiungerne.</p>
           )}
         </section>
 

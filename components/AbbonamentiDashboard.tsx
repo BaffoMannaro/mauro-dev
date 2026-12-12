@@ -71,7 +71,7 @@ function FormAbbonamento({
   errore: string;
 }) {
   const [form, setForm] = useState(initial);
-  const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const inputCls = "w-full bg-bg border border-edge rounded-lg px-3 py-2 text-sm text-text placeholder-dim focus:outline-none focus:border-slate";
 
@@ -270,7 +270,7 @@ export default function AbbonamentiDashboard({ abbonamenti: initial }: { abbonam
         {filtrati.length === 0 ? (
           <div className="text-center py-20 text-dim">
             <p className="font-medium">Nessun abbonamento</p>
-            <p className="text-sm mt-1">Clicca "+ Nuovo" per aggiungerne uno</p>
+            <p className="text-sm mt-1">Clicca &quot;+ Nuovo&quot; per aggiungerne uno</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

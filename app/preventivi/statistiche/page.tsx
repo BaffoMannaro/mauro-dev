@@ -4,6 +4,9 @@ import type { FatturaIncasso } from '@/lib/incassi';
 import { leggiImpostazioniFisco } from '@/lib/fisco';
 import { ensureClientiSchema } from '@/lib/schema';
 import StatisticheDashboard from '@/components/StatisticheDashboard';
+import type { ComponentProps } from 'react';
+
+type Props = ComponentProps<typeof StatisticheDashboard>;
 
 export const metadata = { title: 'Statistiche' };
 
@@ -21,8 +24,8 @@ export default async function StatistichePage() {
   const [fisco] = await sql`SELECT valore FROM impostazioni WHERE chiave = 'fisco'`;
   return (
     <StatisticheDashboard
-      preventivi={preventivi as any}
-      abbonamenti={abbonamenti as any}
+      preventivi={preventivi as Props['preventivi']}
+      abbonamenti={abbonamenti as Props['abbonamenti']}
       fatture={fatture as FatturaIncasso[]}
       fisco={leggiImpostazioniFisco(fisco?.valore)}
     />

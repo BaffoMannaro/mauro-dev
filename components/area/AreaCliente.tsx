@@ -86,7 +86,8 @@ export default function AreaCliente({
 
   const esci = async () => {
     await fetch('/api/portale/esci', { method: 'POST' });
-    window.location.href = '/accedi';
+    // Ricarica completa (non router.push): così si azzera lo stato della sessione chiusa.
+    window.location.href = new URL('/accedi', window.location.origin).href;
   };
 
   return (
@@ -105,6 +106,7 @@ export default function AreaCliente({
 
       <header className="border-b-2 border-ink-3 bg-ink/80 backdrop-blur shrink-0">
         <div className={`${LARGHEZZA} h-14 flex items-center justify-between gap-4`}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- logo SVG: next/image non serve */}
           <img src="/Logo.svg" alt="MAURO DEV" className="h-6 w-auto brightness-0 invert shrink-0" />
           <nav className="hidden sm:flex items-center gap-1" aria-label="Sezioni">
             {schede.map((s) => (

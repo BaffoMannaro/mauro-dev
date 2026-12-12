@@ -1,6 +1,9 @@
 import sql from '@/lib/db';
 import { ensureClientiSchema } from '@/lib/schema';
 import ClientiDashboard from '@/components/ClientiDashboard';
+import type { ComponentProps } from 'react';
+
+type Props = ComponentProps<typeof ClientiDashboard>;
 
 export const metadata = { title: 'Clienti' };
 
@@ -18,9 +21,9 @@ export default async function ClientiPage() {
 
   return (
     <ClientiDashboard
-      clienti={clienti as any}
-      preventivi={preventivi as any}
-      initialSort={(pref?.valore as any) ?? null}
+      clienti={clienti as Props['clienti']}
+      preventivi={preventivi as Props['preventivi']}
+      initialSort={(pref?.valore as Props['initialSort']) ?? null}
     />
   );
 }

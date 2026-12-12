@@ -10,6 +10,7 @@ export default async function AccediPage({
   return (
     <div className="min-h-screen bg-bg flex items-center justify-center p-6">
       <div className="bg-surface border border-edge rounded-2xl p-10 flex flex-col items-center gap-5 w-full max-w-sm text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element -- logo SVG: next/image non serve */}
         <img src="/Logo.svg" alt="MAURO DEV" className="h-10 w-auto logo-adaptive" />
         <div>
           <h1 className="text-text text-2xl font-semibold">Area riservata</h1>

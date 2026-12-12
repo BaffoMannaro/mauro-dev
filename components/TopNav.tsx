@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { Session } from 'next-auth';
 
 const NAV = [
   { href: '/', label: 'Preventivi' },
@@ -33,15 +34,29 @@ function applyTheme(mode: ThemeMode) {
   }
 }
 
+const EVENTO_TEMA = 'md-tema';
+
+/** Tema scelto e salvato nel browser; 'auto' se non c'è una scelta. */
+function leggiTema(): ThemeMode {
+  const stored = localStorage.getItem('theme');
+  return stored === 'light' || stored === 'dark' ? stored : 'auto';
+}
+
+function ascoltaTema(avvisa: () => void) {
+  window.addEventListener(EVENTO_TEMA, avvisa);
+  return () => window.removeEventListener(EVENTO_TEMA, avvisa);
+}
+
 function ThemeToggle() {
-  const [mode, setMode] = useState<ThemeMode>('auto');
+  // Sul server (e alla prima idratazione) vale 'auto', poi il valore salvato.
+  const mode = useSyncExternalStore(ascoltaTema, leggiTema, () => 'auto' as ThemeMode);
+
+  // Applica sempre il valore salvato: durante l'idratazione `mode` vale ancora 'auto'.
+  useEffect(() => {
+    applyTheme(leggiTema());
+  }, [mode]);
 
   useEffect(() => {
-    const stored = localStorage.getItem('theme') as ThemeMode | null;
-    const initial: ThemeMode = stored === 'light' || stored === 'dark' ? stored : 'auto';
-    setMode(initial);
-    applyTheme(initial);
-
     const mq = window.matchMedia('(prefers-color-scheme: light)');
     const onSystemChange = () => {
       if ((localStorage.getItem('theme') ?? 'auto') === 'auto') applyTheme('auto');
@@ -52,10 +67,10 @@ function ThemeToggle() {
 
   const toggle = () => {
     const next: ThemeMode = mode === 'auto' ? 'dark' : mode === 'dark' ? 'light' : 'auto';
-    setMode(next);
     if (next === 'auto') localStorage.removeItem('theme');
     else localStorage.setItem('theme', next);
     applyTheme(next);
+    window.dispatchEvent(new Event(EVENTO_TEMA));
   };
 
   const labels: Record<ThemeMode, string> = {
@@ -90,9 +105,15 @@ function ThemeToggle() {
   );
 }
 
-export default function TopNav({ session }: { session: any }) {
+export default function TopNav({ session }: { session: Session | null }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  // Chiudi il menu mobile quando cambia pagina (confronto nel render, senza effetto).
+  const [paginaMenu, setPaginaMenu] = useState(pathname);
+  if (paginaMenu !== pathname) {
+    setPaginaMenu(pathname);
+    setOpen(false);
+  }
 
   // Segna questo browser come "interno": le sue aperture dei preventivi pubblici
   // (su maurodev.it) non vengono contate come visite del cliente.
@@ -102,9 +123,6 @@ export default function TopNav({ session }: { session: any }) {
     document.cookie = `md_interno=1; path=/; max-age=31536000; SameSite=Lax${dominio}${sicuro}`;
   }, []);
 
-  // Chiudi il menu mobile quando cambia pagina
-  useEffect(() => { setOpen(false); }, [pathname]);
-
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
 
@@ -112,6 +130,7 @@ export default function TopNav({ session }: { session: any }) {
     <nav className="relative h-14 border-b border-edge bg-surface flex items-center px-4 md:px-6 gap-3 md:gap-6 shrink-0">
       {/* Brand */}
       <Link href="/" className="shrink-0 flex items-center md:mr-4">
+        {/* eslint-disable-next-line @next/next/no-img-element -- logo SVG: next/image non serve */}
         <img src="/Logo.svg" alt="MAURO DEV" className="h-7 w-auto logo-adaptive" />
       </Link>
 

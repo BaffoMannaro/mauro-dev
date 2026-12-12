@@ -3,7 +3,10 @@ import sql from '@/lib/db';
 import { ensureClientiSchema } from '@/lib/schema';
 import { ordineFatture, pagamentiJson, preparaArchivio } from '@/lib/fattura/server';
 import ClienteDettaglio from '@/components/ClienteDettaglio';
+import type { ComponentProps } from 'react';
 import { datiCanone } from '@/lib/canone';
+
+type Props = ComponentProps<typeof ClienteDettaglio>;
 
 export async function generateMetadata({
   params,
@@ -73,12 +76,12 @@ export default async function ClientePage({
   return (
     <ClienteDettaglio
       canone={canone}
-      cliente={cliente as any}
-      preventivi={preventivi as any}
-      nonAssociati={nonAssociati as any}
-      altriClienti={altriClienti as any}
-      fatture={fatture as any}
-      societa={societa as any}
+      cliente={cliente as Props['cliente']}
+      preventivi={preventivi as Props['preventivi']}
+      nonAssociati={nonAssociati as Props['nonAssociati']}
+      altriClienti={altriClienti as Props['altriClienti']}
+      fatture={fatture as Props['fatture']}
+      societa={societa as Props['societa']}
     />
   );
 }

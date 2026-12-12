@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
+import type { Session } from 'next-auth';
 
 const NAV = [
   {
@@ -22,7 +23,7 @@ const NAV = [
   },
 ];
 
-export default function Sidebar({ session }: { session: any }) {
+export default function Sidebar({ session }: { session: Session | null }) {
   const pathname = usePathname();
 
   return (

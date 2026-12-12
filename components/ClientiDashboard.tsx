@@ -84,7 +84,7 @@ export default function ClientiDashboard({
   const [filtroFonte, setFiltroFonte] = useState<string>('tutte');
   const [sortField, setSortField] = useState<SortField>(initialSort?.field ?? 'nome');
   const [sortDir, setSortDir] = useState<SortDir>(initialSort?.dir ?? 'asc');
-  const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   // Persiste l'ordinamento come default per tutte le sessioni/dispositivi
   const persistSort = (field: SortField, dir: SortDir) => {
@@ -104,7 +104,8 @@ export default function ClientiDashboard({
   const toggleSel = (id: number) => {
     setSelected((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
@@ -132,8 +133,8 @@ export default function ClientiDashboard({
       }
       exitSelect();
       router.refresh();
-    } catch (e: any) {
-      setMergeErr(e.message || 'Errore durante l\'unione');
+    } catch (e) {
+      setMergeErr((e as Error).message || 'Errore durante l\'unione');
     } finally {
       setMerging(false);
     }

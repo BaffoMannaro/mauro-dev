@@ -286,6 +286,7 @@ export default function PreventivoCliente({
       <header className="bg-slate relative print:bg-slate">
         <div className="anima-linea absolute bottom-0 left-0 right-0 h-[3px] bg-accent" />
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element -- logo SVG: next/image non serve */}
           <img src="/Logo.svg" alt="MAURO DEV" width={96} height={28} className="anima-entrata h-7 w-auto shrink-0" style={{ filter: 'brightness(0) invert(1)' }} />
           <div className="anima-entrata [--ritardo:120ms] text-right min-w-0">
             <p className="text-white font-bold text-sm tracking-[0.15em]">PREVENTIVO</p>

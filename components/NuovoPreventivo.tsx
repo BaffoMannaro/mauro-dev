@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { euroCent } from '@/lib/formato';
 
 const JSON_TEST = {
@@ -88,14 +87,31 @@ const JSON_ESEMPIO = {
   }
 };
 
+/** Il JSON del preventivo incollato nel box (vedi gli esempi sopra). */
+interface VoceJson { descrizione: string; quantita: number; prezzo: number }
+interface PreventivoJson {
+  cliente: { nome: string; email: string; azienda?: string | null; piva?: string; telefono?: string };
+  preventivo: { oggetto: string; scadenza?: string; iva?: boolean };
+  sezioni: {
+    intro?: string;
+    voci: { items: VoceJson[] };
+    tranches?: { descrizione: string; percentuale: number }[];
+    tempi?: string;
+    garanzia?: string;
+    esclusioni?: string[];
+    manutenzione?: { descrizione: string; prezzo: number };
+    fasi_successive?: string;
+    note?: string;
+  };
+}
+
 export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () => void; onSuccess?: () => Promise<void> }) {
-  const router = useRouter();
   const [json, setJson] = useState('');
   const [errore, setErrore] = useState('');
   const [loading, setLoading] = useState(false);
-  const [preview, setPreview] = useState<any>(null);
+  const [preview, setPreview] = useState<PreventivoJson | null>(null);
 
-  const validaJSON = (testo: string) => {
+  const validaJSON = (testo: string): PreventivoJson => {
     try {
       const parsed = JSON.parse(testo);
       if (!parsed.cliente?.nome) throw new Error('Campo cliente.nome obbligatorio');
@@ -103,8 +119,8 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
       if (!parsed.preventivo?.oggetto) throw new Error('Campo preventivo.oggetto obbligatorio');
       if (!parsed.sezioni?.voci?.items?.length) throw new Error('Sezione sezioni.voci.items obbligatoria');
       return parsed;
-    } catch (e: any) {
-      throw new Error(e.message);
+    } catch (e) {
+      throw new Error((e as Error).message);
     }
   };
 
@@ -113,8 +129,8 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
     try {
       const parsed = validaJSON(json);
       setPreview(parsed);
-    } catch (e: any) {
-      setErrore(e.message);
+    } catch (e) {
+      setErrore((e as Error).message);
     }
   };
 
@@ -124,7 +140,6 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
     try {
       const parsed = validaJSON(json);
       const voci = parsed.sezioni.voci.items;
-      const totale = voci.reduce((acc: number, v: any) => acc + v.quantita * v.prezzo, 0);
 
       const res = await fetch('/api/preventivi', {
         method: 'POST',
@@ -148,14 +163,14 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
       await res.json();
       if (onSuccess) await onSuccess();
       onClose();
-    } catch (e: any) {
-      setErrore(e.message);
+    } catch (e) {
+      setErrore((e as Error).message);
     }
     setLoading(false);
   };
 
   const imponibile = preview
-    ? preview.sezioni.voci.items.reduce((acc: number, v: any) => acc + v.quantita * v.prezzo, 0)
+    ? preview.sezioni.voci.items.reduce((acc: number, v) => acc + v.quantita * v.prezzo, 0)
     : 0;
   const iva = preview?.preventivo?.iva === true ? imponibile * 0.22 : 0;
 
@@ -220,7 +235,7 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
             <p className="text-dim text-sm font-mono mb-3">ANTEPRIMA</p>
             {!preview ? (
               <div className="h-96 flex items-center justify-center text-dim text-sm">
-                Clicca "Anteprima" per vedere il risultato
+                Clicca &quot;Anteprima&quot; per vedere il risultato
               </div>
             ) : (
               <div className="space-y-4 overflow-y-auto max-h-[500px] pr-1">
@@ -256,7 +271,7 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
                 {/* Voci */}
                 <div className="bg-surface2 rounded-xl p-4">
                   <p className="text-dim text-xs font-mono mb-2">VOCI</p>
-                  {preview.sezioni.voci.items.map((v: any, i: number) => (
+                  {preview.sezioni.voci.items.map((v, i) => (
                     <div key={i} className="flex justify-between text-sm py-1 border-b border-edge last:border-0">
                       <span className="text-muted">{v.descrizione}</span>
                       <span className="text-text">{euroCent((v.quantita * v.prezzo))}</span>
@@ -279,10 +294,10 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
                 </div>
 
                 {/* Tranches */}
-                {preview.sezioni.tranches?.length > 0 && (
+                {(preview.sezioni.tranches?.length ?? 0) > 0 && (
                   <div className="bg-surface2 rounded-xl p-4">
                     <p className="text-dim text-xs font-mono mb-2">PAGAMENTO</p>
-                    {preview.sezioni.tranches.map((t: any, i: number) => (
+                    {preview.sezioni.tranches!.map((t, i) => (
                       <div key={i} className="flex justify-between text-sm py-1">
                         <span className="text-muted">{t.descrizione}</span>
                         <span className="text-text">€{Math.round((imponibile + iva) * t.percentuale / 100).toLocaleString('it-IT')}</span>
@@ -304,10 +319,10 @@ export default function NuovoPreventivo({ onClose, onSuccess }: { onClose: () =>
                     <p className="text-muted text-sm">{preview.sezioni.garanzia}</p>
                   </div>
                 )}
-                {preview.sezioni.esclusioni?.length > 0 && (
+                {(preview.sezioni.esclusioni?.length ?? 0) > 0 && (
                   <div className="bg-surface2 rounded-xl p-4">
                     <p className="text-dim text-xs font-mono mb-2">NON INCLUSO</p>
-                    {preview.sezioni.esclusioni.map((e: string, i: number) => (
+                    {preview.sezioni.esclusioni!.map((e, i) => (
                       <p key={i} className="text-muted text-sm">· {e}</p>
                     ))}
                   </div>

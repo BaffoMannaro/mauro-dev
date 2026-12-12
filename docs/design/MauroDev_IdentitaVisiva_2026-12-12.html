@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identità visiva Mauro Dev</title>
+<meta name="claude:search" content="Pagina di riferimento dell'identità visiva di un gestionale per preventivi: tutte le palette di colori con ruolo, valori chiaro e scuro e punti d'uso, i font, la scala tipografica, le larghezze delle pagine e una diagnosi dei problemi. Si possono cambiare i colori con i selettori, vedere un'anteprima dal vivo e copiare l'elenco delle modifiche. Simile a una pagina di design token o a un brand book.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#EAE9E2,#17181A);--sf:light-dark(#FBFBF7,#1F2024);--sf2:light-dark(#E2E1D7,#292B2F);
+--edge:light-dark(#D3D2C7,#34363B);--ink:light-dark(#1B1C18,#F4F5EF);--mut:light-dark(#4C4D45,#B4B6AD);
+--dim:light-dark(#6B6B61,#9A9C92);--acc:#DCF23C;--acct:light-dark(#57650C,#DCF23C);--on:#1B1D12;--bad:light-dark(#B91C1C,#F87171)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 14px;font-weight:800;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0 0 8px;font-weight:700}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:18px;color:var(--mut)}
+.small{font-size:13px;color:var(--dim)}
+code{font:13px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);border-bottom:1px solid var(--edge);background:var(--sf)}
+nav a{flex:none;color:var(--mut);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:8px}
+nav a:hover,nav a:focus-visible{background:var(--sf2);color:var(--ink)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.logo{height:40px;fill:var(--ink);margin-bottom:22px;display:block}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:22px}
+.fig{background:var(--sf);border:1px solid var(--edge);border-radius:12px;padding:14px}
+.fig b{display:block;font-size:30px;line-height:1.1;color:var(--acct);font-variant-numeric:tabular-nums}
+.fig span{font-size:13px;color:var(--mut)}
+/* anteprima dal vivo */
+.pv{--p-bg:#17181A;--p-sf:#1F2024;--p-sf2:#292B2F;--p-sl:#3A3B33;--p-edge:#34363B;--p-mut:#B4B6AD;--p-dim:#74766D;--p-acc:#DCF23C;--p-acct:#DCF23C;--p-on:#1B1D12;--p-ink:#F4F5EF;--p-blue:#60A5FA;--p-green:#4ADE80;--p-red:#F87171;--p-amber:#FBBF24;--p-sky:#38BDF8;
+background:var(--p-bg);color:var(--p-ink);border-radius:16px;overflow:hidden;border:1px solid var(--edge);box-shadow:0 20px 50px rgb(0 0 0/.25)}
+.pv-top{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;background:var(--p-sf);border-bottom:1px solid var(--p-edge);flex-wrap:wrap}
+.pv-top svg{height:18px;fill:var(--p-ink)}
+.pv-tabs{display:flex;gap:4px;font-size:12px;flex-wrap:wrap}
+.pv-tabs span{padding:4px 9px;border-radius:7px;color:var(--p-dim)}
+.pv-tabs .on{background:var(--p-sf2);color:var(--p-ink)}
+.pv-body{padding:14px;display:grid;gap:10px}
+.pv-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.pv-h strong{font-size:17px}
+.btn{background:var(--p-acc);color:var(--p-on);font-weight:600;font-size:12px;padding:7px 12px;border-radius:8px;border:0}
+.pv-k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pv-k div{background:var(--p-sf);border:1px solid var(--p-edge);border-radius:10px;padding:10px}
+.pv-k small{display:block;font-size:11px;color:var(--p-dim)}
+.pv-k b{font-size:20px;font-variant-numeric:tabular-nums}
+.pv-k .a{color:var(--p-acct)}
+.pv-t{background:var(--p-sf);border:1px solid var(--p-edge);border-radius:10px;overflow:hidden;font-size:12.5px}
+.pv-t div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-top:1px solid var(--p-edge)}
+.pv-t div:first-child{border-top:0}
+.pv-t div:nth-child(2){background:var(--p-sf2)}
+.pv-t em{font-style:normal;color:var(--p-mut)}
+.bd{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid;white-space:nowrap}
+.pv-q{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--p-sl);border-top:3px solid var(--p-acc);color:#fff;font-size:12px}
+.pv-q b{letter-spacing:.15em}
+.pv-mode{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+button,select{font:inherit}
+.seg{background:var(--sf);color:var(--ink);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer;font-size:14px}
+.seg[aria-pressed=true]{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--acct);outline-offset:2px}
+/* tabelle token */
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{text-align:left;font-size:13px;color:var(--dim);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--edge)}
+td{padding:10px;border-bottom:1px solid var(--edge);vertical-align:top}
+.sw{display:flex;align-items:center;gap:8px;white-space:nowrap;font:13px ui-monospace,Menlo,monospace}
+.sw input{width:44px;height:44px;border:1px solid var(--edge);border-radius:10px;padding:2px;background:var(--sf);cursor:pointer;flex:none}
+.sw.ch code{color:var(--acct);font-weight:700}
+.tk{font-weight:600}
+.where{color:var(--mut);font-size:13.5px}
+.n{font-variant-numeric:tabular-nums;font-weight:600}
+.card{background:var(--sf);border:1px solid var(--edge);border-radius:14px;padding:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chip{width:40px;height:40px;border-radius:8px;border:1px solid rgb(128 128 128/.3)}
+.px{background:#0B0F1C;color:#EEF2FF;border-radius:16px;padding:18px;background-image:radial-gradient(rgb(255 255 255/.05) 1px,transparent 1px);background-size:16px 16px}
+.px .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr))}
+.pxs{background:#131A2C;border-radius:8px;padding:10px;display:flex;gap:10px;align-items:center}
+.pxs i{width:40px;height:40px;border-radius:6px;flex:none}
+.pxs small{display:block;color:#A9B2CE;font-size:12.5px;line-height:1.35}
+.pixel{font-family:Silkscreen,ui-monospace,monospace}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px}
+.bar div{height:22px;border-radius:5px;background:var(--sf2);overflow:hidden}
+.bar div i{display:block;height:100%;background:var(--acc)}
+.bar .w{background:var(--mut)}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.spec{display:grid;gap:14px}
+.spec div{display:grid;grid-template-columns:minmax(0,7em) minmax(0,1fr);gap:12px;align-items:baseline;border-bottom:1px solid var(--edge);padding-bottom:12px}
+.spec small{color:var(--dim);font-size:13px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px}
+.dx{display:grid;gap:12px}
+.dx div{display:grid;grid-template-columns:minmax(0,5.5em) minmax(0,1fr);gap:16px;padding:16px;background:var(--sf);border:1px solid var(--edge);border-radius:12px}
+.dx b{font-size:26px;line-height:1.1;color:var(--acct);font-variant-numeric:tabular-nums}
+.dx p{margin:0;color:var(--mut);font-size:15px}
+.dx strong{color:var(--ink)}
+textarea{width:100%;min-height:200px;font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--sf);color:var(--ink);border:1px solid var(--edge);border-radius:12px;padding:12px}
+.act{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.alt{background:var(--sf)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--edge)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--dim);font-size:12px}.stack td:empty{display:none}.pv-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<nav class="scroll" aria-label="Sezioni">
+  <a href="#palette">Palette</a><a href="#stati">Stati</a><a href="#area-cliente">Area cliente</a><a href="#fuori-sistema">Fuori sistema</a><a href="#font">Font</a><a href="#larghezze">Larghezze</a><a href="#diagnosi">Diagnosi</a><a href="#modifiche">Le tue modifiche</a>
+</nav>
+
+<header class="band">
+  <div class="in hero">
+    <div>
+      <svg class="logo" viewBox="0 0 448.88 147.03" aria-label="Mauro Dev"><use href="#lg"/></svg>
+      <h1>Un'identità con un solo colore vivo, su grigi che quasi si confondono</h1>
+      <p class="lead">Fotografia dell'identità visiva "Lime" del gestionale, del preventivo cliente, dell'area cliente, della fattura e delle email, ricavata dal codice al 12/12/2026. Cambia un colore nelle tabelle sotto: l'anteprima si aggiorna e in fondo trovi l'elenco da passarmi.</p>
+      <div class="figs">
+        <div class="fig"><b>1,09 : 1</b><span>contrasto tra card e sfondo (scuro): le superfici non si staccano</span></div>
+        <div class="fig"><b>3,5 : 1</b><span>contrasto del grigio "dim", il colore di testo più usato (253 volte)</span></div>
+        <div class="fig"><b>95%</b><span>dei testi è a 12 o 14 px: gerarchia piatta</span></div>
+        <div class="fig"><b>5</b><span>larghezze massime diverse tra le pagine, da 896 a 1760 px</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="pv-mode" role="group" aria-label="Tema dell'anteprima">
+        <button class="seg" id="m-d" aria-pressed="true">Anteprima tema scuro</button>
+        <button class="seg" id="m-l" aria-pressed="false">Anteprima tema chiaro</button>
+      </div>
+      <div class="pv" id="pv">
+        <div class="pv-top">
+          <svg viewBox="0 0 448.88 147.03" aria-hidden="true"><use href="#lg"/></svg>
+          <div class="pv-tabs"><span class="on">Preventivi</span><span>Clienti</span><span>Fatture</span><span>Statistiche</span></div>
+        </div>
+        <div class="pv-body">
+          <div class="pv-h"><strong>Preventivi</strong><button class="btn" tabindex="-1">Nuovo preventivo</button></div>
+          <div class="pv-k">
+            <div><small>Valore accettato</small><b class="a">18.400 €</b></div>
+            <div><small>Tasso di accettazione</small><b>62%</b></div>
+            <div><small>In attesa</small><b>4</b></div>
+          </div>
+          <div class="pv-t">
+            <div><span>Restyling sito vetrina <em>· Rossi Srl</em></span><span class="bd" style="color:var(--p-blue)">Inviato</span></div>
+            <div><span>Landing campagna <em>· Studio Bianchi</em></span><span class="bd" style="color:var(--p-green)">Accettato</span></div>
+            <div><span>E-commerce <em>· Verdi & C.</em></span><span class="bd" style="color:var(--p-sky)">Fattura parziale</span></div>
+            <div><span>Manutenzione <em>· Neri</em></span><span class="bd" style="color:var(--p-red)">Rifiutato</span></div>
+          </div>
+        </div>
+        <div class="pv-q"><svg viewBox="0 0 448.88 147.03" style="height:16px;fill:#fff" aria-hidden="true"><use href="#lg"/></svg><span><b>PREVENTIVO</b> · testata della pagina cliente</span></div>
+      </div>
+      <p class="small" style="margin-top:8px">Dati di esempio. L'anteprima usa gli stessi token del codice.</p>
+    </div>
+  </div>
+</header>
+
+<section class="band alt" id="palette">
+  <div class="in">
+    <h2>Palette principale "Lime": 10 token per gestionale, preventivo cliente, email</h2>
+    <p class="small">Definita in <code>app/globals.css</code> (blocco <code>@theme</code> e tema chiaro). Conteggi = classi Tailwind nei componenti, scacchi esclusi.</p>
+    <div class="scroll"><table class="stack" id="t-core"><thead><tr><th>Token</th><th>Scuro</th><th>Chiaro</th><th>A cosa serve</th><th>Usi</th><th>Dove</th></tr></thead><tbody></tbody></table></div>
+  </div>
+</section>
+
+<section class="band" id="stati">
+  <div class="in">
+    <h2>Colori di stato: presi da Tailwind, non dal brand</h2>
+    <p class="small">Nel tema chiaro e nel PDF <code>globals.css</code> li sostituisce con versioni scure. Il celeste della fattura parziale non ha la versione chiara.</p>
+    <div class="scroll"><table class="stack" id="t-st"><thead><tr><th>Colore</th><th>Scuro</th><th>Chiaro</th><th>Significato</th><th>Usi</th><th>Dove</th></tr></thead><tbody></tbody></table></div>
+  </div>
+</section>
+
+<section class="band alt" id="area-cliente">
+  <div class="in">
+    <h2>Area cliente "Notte pixel": una seconda identità, separata</h2>
+    <p class="small">Pagine <code>/portale</code> e anteprima cliente (<code>AreaCliente</code>, <code>Bento</code>, <code>pezzi</code>). Blu notte, colori per area e font pixel Silkscreen.</p>
+    <div class="px">
+      <p class="pixel" style="font-size:26px;margin-bottom:14px">Ciao Marco</p>
+      <div class="grid" id="g-px"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="fuori-sistema">
+  <div class="in">
+    <h2>Colori fuori sistema: cinque posti dove la palette non arriva</h2>
+    <p class="small">Valori scritti a mano nei file: un cambio di palette in <code>globals.css</code> non li aggiorna.</p>
+    <div class="grid" id="g-out"></div>
+  </div>
+</section>
+
+<section class="band alt" id="font">
+  <div class="in">
+    <h2>Font: Noto Sans per tutto, Silkscreen per l'area cliente</h2>
+    <div class="two">
+      <div class="spec card">
+        <div><small>Noto Sans 400</small><span style="font-size:22px">Preventivo per il restyling del sito</span></div>
+        <div><small>Noto Sans 500</small><span style="font-size:22px;font-weight:500">Preventivo per il restyling del sito</span></div>
+        <div><small>Noto Sans 600</small><span style="font-size:22px;font-weight:600">Preventivo per il restyling del sito</span></div>
+        <div><small>Noto Sans 700</small><span style="font-size:22px;font-weight:700">Preventivo per il restyling del sito</span></div>
+        <div><small>Silkscreen 400</small><span class="pixel" style="font-size:22px">12h 30m · 1.250 €</span></div>
+        <div><small>Monospace di sistema</small><code style="font-size:16px">IT60 X054 2811 1010 0000 0123 456</code></div>
+        <p class="small" style="margin:0">Noto Sans da <code>app/layout.tsx</code> (pesi 400-700); Silkscreen da <code>lib/font-pixel.ts</code>. Le email usano lo stack di sistema (Segoe, Roboto, Helvetica), la pagina OAuth <code>system-ui</code>, la fattura Noto Sans.</p>
+      </div>
+      <div>
+        <h3>Dimensioni del testo usate</h3>
+        <p class="small">Classi nei componenti del gestionale e area cliente.</p>
+        <div class="bars" id="b-size"></div>
+        <h3 style="margin-top:24px">Pesi</h3>
+        <div class="bars" id="b-wt"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="larghezze">
+  <div class="in">
+    <h2>Larghezze: ogni pagina ha la sua, la barra in alto è a tutto schermo</h2>
+    <p class="small">Larghezza massima del contenuto (<code>max-w-*</code>) su uno schermo da 1920 px. La barra superiore non ha limite, quindi su schermi larghi il contenuto resta una colonna centrale con fasce vuote ai lati.</p>
+    <div class="bars" id="b-w"></div>
+    <h3 style="margin-top:28px">Angoli</h3>
+    <div class="bars" id="b-r"></div>
+  </div>
+</section>
+
+<section class="band alt" id="diagnosi">
+  <div class="in">
+    <h2>Perché sembra "annebbiato": sei cause misurabili</h2>
+    <div class="dx" id="dx"></div>
+  </div>
+</section>
+
+<section class="band" id="modifiche">
+  <div class="in">
+    <h2>Le tue modifiche</h2>
+    <p>Ogni colore cambiato nelle tabelle sopra finisce qui. Puoi aggiungere note su font e larghezze, poi copiare tutto e incollarmelo.</p>
+    <textarea id="out" aria-label="Elenco delle modifiche"></textarea>
+    <div class="act">
+      <button class="seg" id="copy" aria-pressed="false">Copia elenco</button>
+      <button class="seg" id="reset" aria-pressed="false">Ripristina colori attuali</button>
+      <span id="msg" class="small" role="status" style="align-self:center"></span>
+    </div>
+  </div>
+</section>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="lg"><path d="M111.98,7.61v132.4c0,2.76-2.230,5-5,5s-5-2.24-5-5V22.35L8.97,143.67c-.96,1.26-2.44,1.96-3.97,1.96-.53,0-1.07-.09-1.6-.27-2.03-.69-3.4-2.59-3.4-4.73V6.69C0,4.54,1.38,2.63,3.41,1.95c2.03-.69,4.28,0,5.58,1.71l47.14,62.06L103.02,4.570c1.3-1.7,3.54-2.38,5.57-1.7,2.03.69,3.39,2.6,3.39,4.74Z"/><path d="M215.59,63.11h-10.25V25.42l-17.62,37.69h-9.64l-18.76-38.48v38.48h-10.250V1.67h10.43l23.31,47.77L205.16,1.67h10.43v61.44Z"/><path d="M257.75,56.01h-21.56l-2.63,7.1h-11.04L246.97,0l24.54,63.11h-11.04l-2.72-7.1ZM239.52,47.15h14.9l-7.45-21.3-7.45,21.3Z"/><path d="M278.43,43.47V1.75h10.25v41.72c.53,7.1,6.22,10.25,12.71,10.25s12.8-3.42,12.8-10.25V1.75h10.25v41.72c0,13.06-9.99,20.51-23.05,20.51s-22.96-7.890-22.96-20.51Z"/><path d="M356.79,37.51h-8.33v25.59h-10.25V1.75h20.42s20.51,0,20.51,17.88c0,9.9-6.31,14.29-11.83,16.3l12.53,27.17h-11.31l-11.75-25.59ZM348.46,27.35h10.17s10.25,0,10.25-7.71-10.25-7.62-10.25-7.62h-10.17v15.34Z"/><path d="M418.67,63.89c-40.49,0-40.41-62.930,0-62.93s40.32,62.93,0,62.93ZM418.67,10.96c-26.47,0-26.56,43.03,0,43.03s26.56-43.03,0-43.03Z"/><path d="M159.41,84.1c14.9,0,35.85,3.42,35.85,30.68s-20.6,30.68-35.85,30.68h-10.25v-61.35h10.25ZM184.92,114.78c0-24.54-25.51-20.68-25.51-20.68v41.37s25.51,3.51,25.51-20.68Z"/><path d="M217.43,94.36v15.34h25.5v10.17h-25.5v15.34h30.68v10.25h-40.93v-61.35h40.93v10.25h-30.68Z"/><path d="M300.78,84.1l-24.54,62.93-24.45-62.93h11.04l13.41,36.2,13.5-36.2h11.04Z"/></g></defs></svg>
+
+<script>
+{
+const core=[
+ {k:'bg',p:'bg',d:'#17181A',l:'#EAE9E2',r:'Sfondo di tutte le pagine',u:'24',w:'Layout preventivi, modali, campi di input, pagina preventivo'},
+ {k:'surface',p:'sf',d:'#1F2024',l:'#FBFBF7',r:'Card, KPI, schede, barra di navigazione',u:'39 + utility scheda/kpi',w:'Tutte le dashboard, TopNav, box destinatario del preventivo'},
+ {k:'surface2',p:'sf2',d:'#292B2F',l:'#E2E1D7',r:'Riga in hover, tab attiva, chip, campi',u:'109',w:'Tabelle preventivi, clienti, fatture, filtri'},
+ {k:'slate',p:'sl',d:'#3A3B33',l:'#33342D',r:'Testata scura del preventivo cliente, pulsanti neutri',u:'62',w:'PreventivoCliente (testata e PDF), bottoni secondari'},
+ {k:'edge',p:'edge',d:'#34363B',l:'#D3D2C7',r:'Bordi e divisori, scrollbar',u:'116',w:'Ogni card, testata pagina, tabelle'},
+ {k:'text',p:'ink',d:'#F4F5EF',l:'#1B1C18',r:'Testo principale',u:'181',w:'Titoli, valori, testo delle tabelle'},
+ {k:'muted',p:'mut',d:'#B4B6AD',l:'#4C4D45',r:'Testo secondario',u:'130',w:'Descrizioni voci, nomi cliente nelle righe'},
+ {k:'dim',p:'dim',d:'#74766D',l:'#8B8B80',r:'Etichette, note, date, placeholder',u:'265',w:'Etichette KPI, sottotitoli, date: il più usato in assoluto'},
+ {k:'accent',p:'acc',d:'#DCF23C',l:'#DCF23C',r:'Pulsanti principali, linea della testata, valori chiave',u:'106',w:'Nuovo preventivo, Accetta, tab attiva, totale. Nel tema chiaro il testo accent diventa #57650C'},
+ {k:'on-accent',p:'on',d:'#1B1D12',l:'#1B1D12',r:'Testo sopra il lime',u:'37',w:'Etichette dei pulsanti principali'}];
+const st=[
+ {k:'blue-400',p:'blue',d:'#60A5FA',l:'#1D4ED8',r:'Preventivo inviato',u:'6',w:'AdminDashboard, Statistiche, Abbonamenti'},
+ {k:'green-400',p:'green',d:'#4ADE80',l:'#166534',r:'Accettato, fattura pagata, incassato',u:'35',w:'Dashboard, Fatture, Fisco, Pagamenti'},
+ {k:'red-400',p:'red',d:'#F87171',l:'#B91C1C',r:'Rifiutato, scaduto, errori',u:'39',w:'Quasi tutti i componenti'},
+ {k:'amber-400',p:'amber',d:'#FBBF24',l:'#B45309',r:'Da pagare, avvisi, in scadenza',u:'31',w:'Fatture, Canoni, Fisco, Listino'},
+ {k:'sky-400',p:'sky',d:'#38BDF8',l:'#38BDF8',r:'Fattura pagata in parte',u:'4',w:'Fatture, Pagamenti, Drawer preventivo. Manca la versione chiara'},
+ {k:'purple-400',p:'',d:'#C084FC',l:'#7E22CE',r:'Tipo di abbonamento',u:'1',w:'Solo AbbonamentiDashboard'},
+ {k:'pink-400',p:'',d:'#F472B6',l:'#BE185D',r:'Tipo di abbonamento',u:'1',w:'Solo AbbonamentiDashboard'}];
+const px=[
+ ['ink','#0B0F1C','Sfondo a griglia di puntini'],['ink-2','#131A2C','Riquadri'],['ink-3','#1B2339','Riquadri interni, badge'],['ink-4','#283253','Pulsanti secondari, scrollbar'],
+ ['chiaro','#EEF2FF','Testo principale'],['nebbia','#A9B2CE','Testo secondario'],['fumo','#6E7899','Etichette, mesi'],
+ ['ore','#3DD6F5','Ore e canone'],['lavori','#B18CFF','Lavori, ore fuori canone'],['soldi','#FFC24B','Importi e pagamenti'],['azione','#FF5C8A','Richieste da approvare, CTA'],['fatto','#4BE3A0','Tutto a posto, completato']];
+const out=[
+ {t:'Fattura PDF',f:'lib/fattura/html.ts',c:['#111A1E','#4C5760','#5E6E78','#8A9AA3','#DDE3E6','#F3F6F7','#FF006E'],x:'Palette blu-grigio con accento magenta: è la vecchia identità. Il cliente riceve preventivo lime e fattura magenta.'},
+ {t:'Email',f:'lib/email.ts, email-accettazione.ts, canone-email.ts',c:['#EAE9E2','#FBFBF7','#1B1C18','#DCF23C','#8B8B80','#F1F0EA'],x:'Copia a mano del tema chiaro Lime, più un #F1F0EA che non esiste nei token.'},
+ {t:'Pagina OAuth',f:'app/api/oauth/authorize/route.ts',c:['#17181A','#1F2024','#34363B','#DCF23C','#F4F5EF'],x:'Tutti i token duplicati in CSS inline, font system-ui.'},
+ {t:'Bianco puro',f:'PreventivoCliente, Fatture, Listino, home',c:['#FFFFFF'],x:'text-white al posto di text: nel tema chiaro resta bianco. Il commento in PreventivoCliente parla ancora di "pink line".'},
+ {t:'Scacchi',f:'components/scacchi/*',c:['#262421','#312E2B','#3C3A37','#81B64C','#F7C631','#FA412D'],x:'Mondo a parte, palette stile sito di scacchi. Lo considero fuori dal perimetro Mauro Dev.'}];
+const size=[['12 px · xs',323],['14 px · sm',244],['16 px · base',9],['18 px · lg',6],['20 px · xl',8],['24 px · 2xl',7],['30 px+ · 3xl e oltre',10]];
+const wt=[['400 normal',15],['500 medium',118],['600 semibold',75],['700 bold',19]];
+const wid=[['Preventivo cliente',896],['Cliente, Canoni',1024],['Preventivi, Clienti, Statistiche, Listino, Abbonamenti',1152],['Fatture',1280],['Area cliente',1760],['Barra in alto',1920]];
+const rad=[['8 px · lg',86],['12 px · xl',71],['tondo · full',35],['16 px · 2xl',9],['altri',15]];
+const dx=[
+ ['1,09','<strong>Superfici senza stacco.</strong> Card (#1F2024) su sfondo (#17181A): 1,09:1; bordi 1,35:1. Tre grigi a pochi punti di distanza: l\'occhio li legge come un unico velo.'],
+ ['3,5','<strong>Grigio sul grigio.</strong> Il testo "dim" è il colore più usato (265 volte) e su card arriva a 3,5:1, sotto il minimo 4,5:1 per testo piccolo. Spesso è anche a 12 px.'],
+ ['20 px','<strong>Titoli piccoli.</strong> Il titolo di pagina è 18-20 px; 567 testi su circa 600 sono a 12 o 14 px. Mancano i salti di scala che creano gerarchia.'],
+ ['1','<strong>Un solo colore acceso, usato poco.</strong> Il lime compare 106 volte ed è l\'unico pigmento: neutri caldi tendenti all\'oliva. Nel tema chiaro diventa verde oliva #57650C e perde energia.'],
+ ['5','<strong>Larghezze diverse.</strong> 896, 1024, 1152, 1280, 1760 px, mentre la barra in alto va a tutto schermo: il contenuto non riempie e cambia allineamento da pagina a pagina.'],
+ ['4','<strong>Identità scollegate.</strong> Lime nel gestionale, notte pixel nell\'area cliente, blu-grigio e magenta nella fattura, hex copiati a mano in email e OAuth.']];
+
+const pv=document.getElementById('pv');
+let mode='d';
+const val={};const orig={};
+for(const t of [...core,...st]){val[t.k]={d:t.d,l:t.l};orig[t.k]={d:t.d,l:t.l}}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sw=(k,m)=>`<label class="sw" id="w-${k}-${m}"><input type="color" id="c-${k}-${m}" data-k="${k}" data-m="${m}" value="${val[k][m].toLowerCase()}" aria-label="${k} tema ${m==='d'?'scuro':'chiaro'}"><code>${val[k][m]}</code></label>`;
+const rows=a=>a.map(t=>`<tr><td class="tk">${t.k}</td><td>${sw(t.k,'d')}</td><td>${sw(t.k,'l')}</td><td>${esc(t.r)}</td><td class="n">${t.u}</td><td class="where">${esc(t.w)}</td></tr>`).join('');
+document.querySelector('#t-core tbody').innerHTML=rows(core);
+document.querySelector('#t-st tbody').innerHTML=rows(st);
+document.getElementById('g-px').innerHTML=px.map(([n,h,r])=>`<div class="pxs"><i style="background:${h}"></i><div><span class="pixel" style="font-size:13px">${n}</span><small>${h}<br>${r}</small></div></div>`).join('');
+document.getElementById('g-out').innerHTML=out.map(o=>`<div class="card"><h3>${o.t}</h3><code class="small">${o.f}</code><div class="chips">${o.c.map(c=>`<span class="chip" style="background:${c}" title="${c}"></span>`).join('')}</div><p class="small" style="margin:0;color:var(--mut)">${esc(o.x)}</p></div>`).join('');
+const bars=(id,a,max,cls)=>{document.getElementById(id).innerHTML=a.map(([l,v])=>`<div class="bar"><span>${l}</span><div><i class="${cls||''}" style="width:${Math.max(1,v/max*100)}%"></i></div><b>${v}</b></div>`).join('')};
+bars('b-size',size,323);bars('b-wt',wt,118);bars('b-w',wid,1920);bars('b-r',rad,86,'w');
+document.querySelectorAll('#b-w .bar:last-child i').forEach(i=>i.classList.add('w'));
+document.getElementById('dx').innerHTML=dx.map(([n,t])=>`<div><b>${n}</b><p>${t}</p></div>`).join('');
+
+const apply=()=>{
+  for(const t of [...core,...st]){if(!t.p)continue;pv.style.setProperty('--p-'+t.p,val[t.k][mode])}
+  pv.style.setProperty('--p-acct',mode==='l'&&val.accent.l===orig.accent.l?'#57650C':val.accent[mode]);
+  const lines=[];
+  for(const t of [...core,...st])for(const m of ['d','l'])if(val[t.k][m].toUpperCase()!==orig[t.k][m].toUpperCase())lines.push(`${t.k} (${m==='d'?'scuro':'chiaro'}): ${orig[t.k][m]} -> ${val[t.k][m].toUpperCase()}`);
+  const ta=document.getElementById('out');
+  const note=ta.value.split('\n--- note ---\n')[1]??'Font: \nLarghezze: \nAltro: ';
+  ta.value=(lines.length?'--- colori ---\n'+lines.join('\n'):'--- colori ---\nnessun colore cambiato')+'\n--- note ---\n'+note;
+};
+document.addEventListener('input',e=>{const i=e.target;if(!i.dataset||!i.dataset.k)return;const v=i.value.toUpperCase();val[i.dataset.k][i.dataset.m]=v;const w=document.getElementById(`w-${i.dataset.k}-${i.dataset.m}`);w.querySelector('code').textContent=v;w.classList.toggle('ch',v!==orig[i.dataset.k][i.dataset.m].toUpperCase());apply()});
+const md=document.getElementById('m-d'),ml=document.getElementById('m-l');
+const setMode=m=>{mode=m;md.setAttribute('aria-pressed',m==='d');ml.setAttribute('aria-pressed',m==='l');apply()};
+md.addEventListener('click',()=>setMode('d'));ml.addEventListener('click',()=>setMode('l'));
+document.getElementById('reset').addEventListener('click',()=>{for(const k in orig){val[k]={...orig[k]};for(const m of ['d','l']){const i=document.getElementById(`c-${k}-${m}`);if(i)i.value=orig[k][m].toLowerCase();const w=document.getElementById(`w-${k}-${m}`);if(w){w.querySelector('code').textContent=orig[k][m];w.classList.remove('ch')}}}apply()});
+document.getElementById('copy').addEventListener('click',async()=>{const msg=document.getElementById('msg');try{await navigator.clipboard.writeText(document.getElementById('out').value);msg.textContent='Copiato.'}catch(e){document.getElementById('out').select();msg.textContent='Copia non consentita qui: il testo è selezionato, usa Ctrl/Cmd+C.'}});
+apply();
+}
+</script>
+</body>
+</html>
